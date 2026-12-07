@@ -240,10 +240,23 @@
     var error = document.getElementById('form-error');
     var receipt = document.getElementById('receipt');
 
+    var STORE_KEY = 'ffl_waitlist_email';
+
     function showError(msg) {
       error.textContent = msg;
       error.hidden = false;
     }
+
+    function showReceipt(email) {
+      document.getElementById('receipt-email').textContent = email;
+      receipt.hidden = false;
+    }
+
+    // Bring the receipt back after a reload
+    try {
+      var saved = localStorage.getItem(STORE_KEY);
+      if (saved) showReceipt(saved);
+    } catch (err) {}
 
     form.addEventListener('submit', function (e) {
       e.preventDefault();
@@ -263,9 +276,11 @@
         headers: { 'Accept': 'application/json' }
       }).then(function (res) {
         if (!res.ok) throw new Error('bad response');
-        document.getElementById('receipt-email').textContent = email;
-        form.hidden = true;
-        receipt.hidden = false;
+        try { localStorage.setItem(STORE_KEY, email); } catch (err) {}
+        showReceipt(email);
+        form.reset();
+        button.disabled = false;
+        button.textContent = 'Claim my spot';
       }).catch(function () {
         showError('Something went wrong. Please try again in a minute.');
         button.disabled = false;
