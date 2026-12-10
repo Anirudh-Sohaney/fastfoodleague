@@ -284,13 +284,30 @@
       'amanda hugginkiss', 'seymour butz', 'harry balls', 'phil mccracken', 'barack obama', 'donald trump',
       'joe biden', 'elon musk', 'mr beast', 'mrbeast', 'ronald mcdonald', 'skibidi', 'rizz', 'sigma', 'gyatt',
       'among us', 'sus', 'hello', 'hi', 'hey', 'nope', 'no', 'yes', 'xxx', 'abc', 'aaa', 'bob bob'];
-    // Roots that never appear inside real names or emails: blocked anywhere
-    var BAD_ROOTS = ['fuck', 'fuk', 'bitch', 'cunt', 'nigg', 'retard', 'porn', 'whore', 'slut', 'pussy',
-      'penis', 'vagina', 'hitler', 'nazi', 'dildo', 'wank'];
-    // Words that are only bad on their own (so names like Shital or Analia still work)
-    var BAD_WORDS = ['shit', 'shitty', 'shithead', 'cock', 'cum', 'anal', 'sex', 'sexy', 'boob', 'boobs',
-      'tits', 'titty', 'balls', 'butt', 'butthole', 'poop', 'pee', 'fart', 'ass', 'asshole', 'dumbass',
-      'damn', 'hell', 'crap', 'piss', 'fag', 'dick', 'dickhead', 'nuts'];
+    // Text is normalized before checking: lowercase, accents removed, look-alike numbers and
+    // symbols swapped for letters (n1gg@ -> nigga), everything but letters removed, and repeated
+    // letters squashed (niiigga -> niga). So the lists below are written in that squashed form.
+    // Patterns blocked anywhere inside a name or email (they don't occur in real names)
+    var BAD_PATTERNS = [
+      /nig(a|ah|uh|[aeiouy]r|r)/, /negro/, /fu?ck/, /fuk/, /fvck/, /biat?ch/, /cunt/, /retard/, /porn/,
+      /whore/, /slut/, /pusy/, /penis/, /vagina/, /hitler/, /nazi/, /dildo/, /wank/, /fagot/, /wetback/,
+      /beaner/, /trany/, /rapist/, /molest/, /pedo/, /kys/, /kilyourself/, /heil/, /kkk/
+    ];
+    // Words only blocked when they stand on their own (so names like Shital, Analia or Hancock still work)
+    var BAD_WORDS = ['shit', 'shity', 'shithead', 'cock', 'cum', 'anal', 'sex', 'sexy', 'bobies',
+      'tits', 'tity', 'bals', 'but', 'buthole', 'pop', 'pe', 'fart', 'as', 'ashole', 'dumbas', 'damn',
+      'hel', 'crap', 'pis', 'fag', 'dick', 'dickhead', 'nuts', 'kike', 'spic', 'chink', 'gok',
+      'dyke', 'rape', 'jiz', 'jizm', 'twat', 'prick', 'skank', 'hoe'];
+    var LEET = { '0': 'o', '1': 'i', '!': 'i', '|': 'i', '3': 'e', '4': 'a', '@': 'a', '5': 's', '$': 's',
+      '6': 'g', '9': 'g', '7': 't', '+': 't', '8': 'b', '2': 'z' };
+
+    function normalize(s) {
+      return s.toLowerCase()
+        .normalize('NFD').replace(/[̀-ͯ]/g, '')
+        .replace(/[01!|3@4$5679+82]/g, function (c) { return LEET[c] || c; })
+        .replace(/[^a-z]/g, '')
+        .replace(/([a-z])\1+/g, '$1');
+    }
     var FAKE_DOMAINS = ['example.com', 'example.org', 'example.net', 'test.com', 'test.org', 'fake.com',
       'email.test', 'mailinator.com', 'guerrillamail.com', 'guerrillamail.net', 'sharklasers.com',
       '10minutemail.com', 'tempmail.com', 'temp-mail.org', 'tempmail.net', 'yopmail.com', 'trashmail.com',
@@ -313,13 +330,36 @@
     }
 
     function hasBadRoot(s) {
-      var squashed = s.toLowerCase().replace(/[^a-z]/g, '');
-      return BAD_ROOTS.some(function (w) { return squashed.indexOf(w) !== -1; });
+      var squashed = normalize(s);
+      return BAD_PATTERNS.some(function (re) { return re.test(squashed); });
     }
 
     function hasBadWord(s) {
       if (hasBadRoot(s)) return true;
-      return s.toLowerCase().split(/[^a-z]+/).some(function (w) { return BAD_WORDS.indexOf(w) !== -1; });
+      return s.split(/[\s._+-]+/).some(function (w) { return BAD_WORDS.indexOf(normalize(w)) !== -1; });
+    }
+
+    // Common providers we know are real; anything else gets a quick "does this domain exist" check
+    var KNOWN_DOMAINS = ['gmail.com', 'icloud.com', 'me.com', 'mac.com', 'yahoo.com', 'outlook.com',
+      'hotmail.com', 'live.com', 'msn.com', 'aol.com', 'proton.me', 'protonmail.com'];
+
+    function domainCanReceiveMail(domain) {
+      if (KNOWN_DOMAINS.indexOf(domain) !== -1) return Promise.resolve(true);
+      var ask = function (type) {
+        var ctrl = 'AbortController' in window ? new AbortController() : null;
+        var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 3000);
+        return fetch('https://cloudflare-dns.com/dns-query?name=' + encodeURIComponent(domain) + '&type=' + type, {
+          headers: { 'Accept': 'application/dns-json' },
+          signal: ctrl ? ctrl.signal : undefined
+        }).then(function (r) { clearTimeout(timer); return r.json(); });
+      };
+      return ask('MX').then(function (mx) {
+        if (mx.Status === 3) return false; // domain doesn't exist
+        if (mx.Answer && mx.Answer.some(function (a) { return a.type === 15; })) return true;
+        return ask('A').then(function (a) {
+          return !!(a.Answer && a.Answer.some(function (x) { return x.type === 1; }));
+        });
+      }).catch(function () { return true; }); // if the lookup fails, don't block a real person
     }
 
     function checkName(name) {
@@ -328,7 +368,10 @@
       if (!/^[\p{L}][\p{L}\p{M} '’.-]*$/u.test(name)) return 'Names can only use letters, spaces, hyphens and apostrophes.';
       if (name.split(/\s+/).length > 3) return 'Just your first name is fine.';
       var simple = simplify(name);
-      if (JOKE_NAMES.indexOf(simple) !== -1) return 'Nice try. What’s your real name?';
+      var squashedJokes = JOKE_NAMES.map(normalize);
+      if (JOKE_NAMES.indexOf(simple) !== -1 || squashedJokes.indexOf(normalize(name)) !== -1) {
+        return 'Nice try. What’s your real name?';
+      }
       if (hasBadWord(name)) return 'Let’s keep it clean. What’s your real name?';
       if (/(.)\1\1/i.test(name)) return 'That doesn’t look like a real name.';
       var latin = name.replace(/[^a-z]/gi, '');
@@ -350,7 +393,8 @@
       var isFakeDomain = FAKE_DOMAINS.some(function (d) { return domain === d || domain.slice(-(d.length + 1)) === '.' + d; });
       if (isFakeDomain || /^(test|fake|temp|trash|spam)/.test(domain)) return 'Please use a real email you check, not a throwaway.';
       if (FAKE_LOCALS.indexOf(local.replace(/[0-9]+$/, '')) !== -1) return 'Please use your real email.';
-      if (hasBadRoot(local)) return 'Please use your real email.';
+      if (hasBadWord(local)) return 'Please use your real email.';
+      if (hasBadRoot(domain.split('.')[0])) return 'Please use your real email.';
       if (/(.)\1{4,}/.test(local) || /[bcdfghjklmnpqrstvwxz]{7,}/.test(local)) return 'That email doesn’t look real.';
       return '';
     }
@@ -379,10 +423,16 @@
       button.disabled = true;
       button.textContent = 'Saving your spot...';
 
-      fetch(form.action, {
-        method: 'POST',
-        body: new FormData(form),
-        headers: { 'Accept': 'application/json' }
+      domainCanReceiveMail(email.split('@')[1].toLowerCase()).then(function (ok) {
+        if (!ok) {
+          markField(input, true);
+          throw new Error('bad-domain');
+        }
+        return fetch(form.action, {
+          method: 'POST',
+          body: new FormData(form),
+          headers: { 'Accept': 'application/json' }
+        });
       }).then(function (res) {
         if (!res.ok) throw new Error('bad response');
         try {
@@ -393,8 +443,10 @@
         form.reset();
         button.disabled = false;
         button.textContent = 'Claim my spot';
-      }).catch(function () {
-        showError('Something went wrong. Please try again in a minute.');
+      }).catch(function (err) {
+        showError(err && err.message === 'bad-domain'
+          ? 'That email domain doesn’t exist. Check for typos?'
+          : 'Something went wrong. Please try again in a minute.');
         button.disabled = false;
         button.textContent = 'Claim my spot';
       });
