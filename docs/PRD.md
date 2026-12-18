@@ -49,7 +49,9 @@ The app is React Native on Expo with Supabase as the whole backend, and everythi
 | App framework | React Native with Expo, TypeScript | Use an Expo development build (EAS Build), not Expo Go, because ML Kit needs native code |
 | Navigation | Expo Router | Bottom tab layout plus a modal route for the camera |
 | Camera | react-native-vision-camera | Live capture only. No photo library uploads |
-| Receipt text | Google ML Kit Text Recognition (on-device) | Free, offline, works on iOS and Android |
+| Receipt text | Google ML Kit Text Recognition (on-device) | Free, offline, works on iOS and Android. Used for the instant preview only; the server reads the photo itself |
+| Server receipt reading | Cloud OCR API called from `submit-receipt` (Google Cloud Vision is the default choice) | Source of truth for every receipt's fields. Paid past the free monthly quota; this is the one planned exception to the free-tier rule |
+| Device attestation | Apple App Attest and Google Play Integrity | Proves `submit-receipt` calls come from the real app on a real device. Check the current Expo SDK docs for a supported module before picking a library |
 | Image prep | expo-image-manipulator | Resize to about 1000 px wide, JPEG about 100 to 150 KB, strip EXIF and location before upload |
 | Database | Supabase Postgres | Row-level security on every table |
 | Auth | Supabase Auth | Email one-time code plus Sign in with Apple (required on iOS if any social login is offered) and Google |
@@ -125,7 +127,7 @@ The app has four tab screens plus the Log camera modal; the design canvas has a 
 | Feed (home) | `/(tabs)/feed` | Title, a dark rivalry strip (you vs rival, split progress bar, days left), then posts newest first: who logged where and when, with points; badge posts; rivalry results | Notifications bell; tap rivalry strip to open Rivals; long-press a post for Report and Block |
 | Board | `/(tabs)/board` | Hall of Shame: podium for the top 3 with heights showing rank, ranks 4 and down in a list with title badges, and the user's own row pinned above the tab bar with "X pts behind [name]" | Tap a person to open their profile |
 | Log | `/log` (full-screen modal) | Camera view on a dark background, receipt guide frame with corner marks, hint text, shutter. After capture: a cream bottom sheet with the parsed receipt in Courier Prime and the points it earns, Rescan and Log it | Close, flash, shutter, Rescan, Log it |
-| Rivals | `/(tabs)/rivals` | Active rivalry card (avatars, VS, points in the 7 days, split bar, who leads and by how much, loser's title stakes), incoming challenges with Accept and Not now, past rivalries with Won and Lost tags | New rivalry (pick friend, pick stakes title from a list) |
+| Rivals | `/(tabs)/rivals` | Active rivalry card (avatars, VS, points in the 7 days, split bar, who leads and by how much, the Power Day stakes), incoming challenges with Accept and Not now, past rivalries with Won and Lost tags | New rivalry (pick friend, pick length, see the stakes) |
 | You | `/(tabs)/you` | Profile card (avatar, name, username, chosen title), stats (total points, visits, total spent), top chain, badge grid with progress on locked badges | Settings: reminder time, notifications, privacy policy, blocked users, delete account |
 
 Other screens (not mocked yet, follow the same system): sign-up and age gate, username setup, add friends (search plus invite link share sheet), friend profile, new rivalry flow, settings.
@@ -134,18 +136,19 @@ Empty states: Feed with no friends shows an invite card; Board with fewer than 3
 
 ## Features and game rules
 
-Bigger orders earn more points: every visit gets 10 points plus 1 point per whole dollar, with the dollar part capped at $40. The leaderboard ranks friends by total points.
+Points are money spent, up to $30 a visit: $1 = 1 point. The goal is more visits, not bigger orders, so one huge order can't buy the top spot. The cap sits above what most high schoolers spend in one run (usually under $20). The only other difference between points and dollars is a multiplier window (a Power Day now; Power Hours later). The leaderboard ranks friends by total points.
 
 ### Scoring
 
 | Rule | Value |
 | --- | --- |
-| Points per logged visit | 10 + whole dollars of the order total |
-| Dollar cap | Only the first $40 counts, so one visit earns at most 50 points |
-| Daily cap | 3 counted visits per user per day; more visits are logged but score 0 |
+| Points per counted visit | Order total in dollars, capped at $30, times the active multiplier, rounded to the nearest whole point |
+| Multiplier | 1x normally; 1.5x on a Power Day, 0.9x the day after losing a rivalry (see Rivalries). Power Hours come later. |
+| Per-visit cap | Only the first $30 of an order counts. Bigger orders are accepted and logged, and the confirm sheet tells the user only $30 counts (for example "$42.18 order · only $30 counts · +30 pts"). |
+| Base points, daily visit cap | None. |
 | Receipt age limit | Purchase must be within the last 48 hours |
 
-Examples: a $4.50 order earns 14 points, a $12.47 order earns 22, and a $65 order earns 50. The 10-point base keeps cheap runs worth logging, and the $40 cap stops one big (or fake) receipt from deciding the board. The cap and rate live in one server config file so they are easy to tune.
+Examples: a $4.50 order earns 5 points, a $12.47 order earns 12, and a $65 order earns 30. On a Power Day the $12.47 order earns 19 and the $65 order earns 45. A friend's total spent (shown on their profile) is the real money spent, so it can be higher than their points when orders went over the cap. A fake receipt must never score at all (see Fake receipt defense). The multiplier values live in one server config file so they are easy to tune.
 
 ### Leaderboard: Hall of Shame (friends only)
 
@@ -160,23 +163,20 @@ Examples: a $4.50 order earns 14 points, a $12.47 order earns 22, and a $65 orde
 - Other post types: a friend earned a badge, a rivalry ended.
 - Long-press any post for Report and Block.
 
-### Badges and titles
-
-A user picks one earned title to show on their profile.
-
-| Badge | How it's earned |
-| --- | --- |
-| Drive-Thru Demon | Hold #1 on your friends' leaderboard (moves when someone passes you) |
-| Big Spender | Log a single order of $30 or more |
-| Baja Blast Addict | 5 or more Taco Bell visits in 7 days |
-| Loyal Soldier | 10 visits, all at one chain |
-| The Tourist | Visits at 10 different chains |
-
 ### Rivalries (1v1)
 
-- A user challenges a friend to a 7-day rivalry. The friend must accept.
-- Whoever earns more points during the 7 days wins.
-- The winner picks a joke title the loser must display for 7 days, from a fixed list (for example "Nugget Goblin", "Sauce Packet", "Certified Snacker"). No free-text titles, to avoid abuse.
+- A user challenges a friend and picks the length: 3 days, 1 week or 2 weeks. The friend must accept, and the clock starts on accept.
+- Whoever earns more points during the rivalry wins. A tie has no winner.
+- **Stakes: the Power Day.** The day after a rivalry ends (US Central calendar day):
+  - The winner's counted visits earn **1.5x** points.
+  - The loser's counted visits earn **0.9x** points.
+  - A tie gives no boost or cut to either.
+  - Example: a $30 Taco Bell order normally earns 30 points. On a Power Day it earns 45; on the loser's day it earns 27.
+- The multiplier is applied after the $30 cap and rounded to the nearest whole point.
+- Held visits get the multiplier of the day they were captured if a review releases them.
+- If one user has more than one rivalry end on the same day, multipliers don't stack: any win gives 1.5x for that day; otherwise any loss gives 0.9x.
+- Power Day points count everywhere points count: the leaderboard, badges and any other active rivalry.
+- No joke titles or other stakes for now.
 - One active rivalry per pair of friends at a time.
 
 ### Daily reminder
@@ -187,45 +187,82 @@ A user picks one earned title to show on their profile.
 
 The phone reads the receipt; the server decides whether it counts. The app never writes points directly.
 
-1. **Capture.** The camera screen opens from the center tab button. It shows a receipt-shaped guide frame. Only live capture is allowed; there is no photo library picker.
+1. **Capture.** The camera screen opens from the center tab button. It shows a receipt-shaped guide frame. Only live capture is allowed; there is no photo library picker. When the camera opens, the app asks the server for a one-time capture token (see Fake receipt defense).
 2. **Read on the phone.** ML Kit returns text blocks. Parsing rules extract: chain, store number, date, time, total, order or transaction number, and whether delivery fees appear.
    - Chain detection matches known chain names and aliases (start with: McDonald's, Taco Bell, Chick-fil-A, Wendy's, Burger King, Sonic, Whataburger, Popeyes, KFC, Subway, Chipotle, Raising Cane's, Jack in the Box, Arby's, Panda Express, Five Guys, In-N-Out, Dairy Queen, Domino's, Pizza Hut).
    - Total = the line containing "TOTAL" that is not "SUBTOTAL", or the largest currency amount near the bottom.
    - Write per-chain parsing tweaks in one file so new chains are easy to add.
-3. **Confirm.** A receipt-style sheet shows "Taco Bell · $12.47 · 2:13 AM · +22 pts". The user can only tap Log it or Rescan. Extracted values are not editable. If a required field is missing, show "Couldn't read the receipt" and offer Rescan.
-4. **Upload.** Compress the photo (about 1000 px wide, strip EXIF), upload to the private receipts bucket at `receipts/{user_id}/{uuid}.jpg`, then call the `submit-receipt` Edge Function with the extracted fields and the storage path.
-5. **Server checks** (in `submit-receipt`, in this order):
+3. **Confirm.** A receipt-style sheet shows "Taco Bell · $12.47 · 2:13 AM · +12 pts". This is a preview; the server's result is final. The user can only tap Log it or Rescan. Extracted values are not editable. If a required field is missing, show "Couldn't read the receipt" and offer Rescan.
+4. **Upload.** Compress the photo (about 1000 px wide, strip EXIF), upload to the private receipts bucket at `receipts/{user_id}/{uuid}.jpg`, then call the `submit-receipt` Edge Function with the extracted fields, the storage path, the capture token and a device attestation.
+5. **Server checks** (in `submit-receipt`). The receipt scores only if it passes every check in [Fake receipt defense](#fake-receipt-defense), plus these rules:
    - Required fields present; chain is on the supported list.
-   - Purchase time within the last 48 hours.
-   - Plausibility: total between $1 and $80; time not in the future.
-   - Fingerprint: build `chain|store_number|date|time|total|order_number` (lowercase, normalized), hash with SHA-256, insert into `receipt_fingerprints`, which has a unique constraint. A conflict means the receipt was already claimed: reject with "This receipt was already logged."
-   - Daily cap: if the user already has 3 scored visits today, store the visit with 0 points.
-   - Compute points (10 + whole dollars, dollar part capped at $40), write the visits row and the feed post.
+   - Purchase time within the last 48 hours and not in the future.
+   - Total at least $1. There is no upper limit; anything over $30 just counts as $30.
+   - Compute points from the server-read total: dollars capped at $30, times the active multiplier, rounded to a whole point. Store the full total on the visit either way. If a rivalry involving the user ended the day before, apply the Power Day multiplier (1.5x for the winner, 0.9x for the loser; see Rivalries). Then write the visits row and the feed post. Held visits score 0 and get no feed post unless a review releases them.
 6. **Notify.** Push to friends who have feed alerts on, and to the rival if a rivalry is active.
-7. **Expire.** An hourly scheduled job deletes photos older than 24 hours through the Supabase Storage API (not by deleting `storage.objects` rows) and clears `photo_path` on the visit.
+7. **Expire.** An hourly scheduled job deletes photos through the Supabase Storage API (not by deleting `storage.objects` rows) and clears `photo_path` on the visit. Photos are deleted after 24 hours, or after 7 days for held visits so they can be reviewed.
 
-What is kept forever: chain, store number, total, purchase time, points, fingerprint hash. Never the photo.
+What is kept forever: chain, store number, total, purchase time, points, fingerprint hash, photo perceptual hash, and which checks failed. Never the photo.
 
-Known gap: a technical user could send fake fields straight to the Edge Function. Mitigations are the uploaded photo (kept 24 hours so reports can be reviewed), server checks, daily caps, rate limits (10 submissions per user per hour), and per-visit scoring. Server-side re-reading of flagged photos can come later.
+### Fake receipt defense
+
+**Rule: a receipt earns points only if it passes every check below.** There is no risk score, no weighting and no "count it but keep an eye on it" tier. Order size, point caps and the user's standing never relax a check. Each check either passes or ends in one of two outcomes:
+
+- **Reject:** clear proof of cheating or a broken request. Nothing is stored except the failure, and the user sees an error.
+- **Hold:** suspicious but not proven, often because a camera photo or OCR can be wrong. The visit is saved with 0 points, no feed post and no badge or rivalry credit. It earns points only if a review confirms it is real.
+
+**Threat:** fake or edited receipts (AI image generators, Photoshop, HTML receipt templates, or a real receipt with a changed total) photographed on a screen or printout; reusing one real receipt more than once or across friends; and calling `submit-receipt` directly with made-up data instead of using the app.
+
+**Why not only AI-image detection:** receipts are flat, plain images that generators fake well, detectors miss new models and photos of screens, and a live camera photo of a fake carries no generator watermark or metadata. Detection is one layer below, not the whole defense.
+
+**Checks** (all MVP, all in `submit-receipt` unless noted):
+
+| # | Check | How | If it fails |
+| --- | --- | --- | --- |
+| 1 | Rate limit | At most 10 submissions per user per hour | Reject |
+| 2 | Real app, real device | A valid Apple App Attest or Google Play Integrity attestation on every call. Stops scripts, emulators and modified apps | Reject |
+| 3 | Live capture token | When the camera opens, the app gets a token from the server, tied to the user, single use, valid for 5 minutes. The submission must carry it. Stops replaying old photos and scripted uploads | Reject |
+| 4 | Photo exists | The storage object exists, belongs to this user, was uploaded within the token's window, and is a JPEG of a sensible size (20 to 400 KB) | Reject |
+| 5 | Server reads the photo | The server runs cloud OCR on the uploaded photo and parses it with the same chain parsers the app uses (shared TypeScript module). **These server-read fields are the only ones used for checks and points.** If they disagree with what the app sent, the request was tampered with | Reject |
+| 6 | Exact reuse | Fingerprint `chain\|store_number\|date\|time\|total\|order_number` (lowercase, normalized), SHA-256, inserted into `receipt_fingerprints` (unique). A conflict means the receipt was already claimed: "This receipt was already logged." | Reject |
+| 7 | Edited reuse | 64-bit perceptual hash (pHash) of the photo, computed on the server. A Hamming distance of 6 or less to any photo from the last 30 days (any user) means the same receipt photographed again, possibly with a changed total | Hold |
+| 8 | Shared receipt | Same chain, store number and purchase time (within 1 minute) as another user's visit | Hold |
+| 9 | Screen or print recapture | A classifier for photos of screens (moiré, pixel grid, glare, bezels) and of printouts (paper texture, ink instead of thermal print). Pick the model or service during the build | Hold |
+| 10 | AI-generated or edited image | An AI-image detector on every photo, plus a Content Credentials (C2PA) check. A C2PA record saying the image was generated or edited | Reject (C2PA) / Hold (detector) |
+| 11 | Line-item math | Items + tax must equal the total within $0.05, and tax must be 0 to 12% of the subtotal. A receipt with no readable item lines fails | Hold |
+| 12 | Receipt format | Store number, order number and the receipt's fixed text (header, footer, keywords) match that chain's known pattern, kept in the per-chain parser file | Hold |
+| 13 | Reported visit | A friend reports a visit from the Report menu | That visit goes to Hold and its points are taken back until reviewed |
+
+Failure codes are saved in `visits.check_failures` so reviews and later tuning can see what tripped.
+
+**Review (MVP):** the developer reviews held visits in the Supabase dashboard (filter `visits` by `status = held`, look at the photo, kept 7 days). Releasing a visit awards its points through an Edge Function. Removing one sets it to `removed`. If no one reviews a held visit before its photo expires, it stays at 0 points. There is no in-app moderation UI in the MVP.
+
+**Penalties:** each removed visit is a strike. 2 strikes in 30 days: every new submission from that user is held for review. 3 strikes: scoring is turned off for the account and it leaves the leaderboard. Reject outcomes from checks 2, 3 and 5 (tampering) count as a strike right away.
+
+**Don't teach cheaters:** never tell the user which check failed. Rejections say "Couldn't verify this receipt", held visits say "Under review. Points are added if it checks out." The only specific message is "This receipt was already logged."
+
+**Later** (not MVP): an in-app review queue, or Receipt Court, where friends review held receipts.
 
 ## Data model
 
-Eight table groups cover the MVP; every table has row-level security, and only Edge Functions (service role) write points, visits and badges.
+Ten table groups cover the MVP; every table has row-level security, and only Edge Functions (service role) write points, visits and badges.
 
 | Table | Key columns | Who can read | Who can write |
 | --- | --- | --- | --- |
 | `profiles` | `id` (= auth user id), `username` (unique), `first_name`, `avatar_color`, `title_badge_id`, `birth_year`, `reminder_time`, `total_points`, `created_at` | Self and accepted friends | Self (except `title_badge_id` and `total_points`, set via function) |
 | `friendships` | `id`, `requester_id`, `addressee_id`, `status` (pending, accepted, blocked), `created_at` | Both parties | Requester creates; addressee accepts; either removes |
-| `visits` | `id`, `user_id`, `chain`, `store_number`, `total_cents`, `purchased_at`, `points`, `photo_path` (null after 24 h), `status` (counted, capped, removed) | Self and friends (`total_cents` self only) | Edge Function only |
+| `visits` | `id`, `user_id`, `chain`, `store_number`, `total_cents`, `purchased_at`, `points`, `photo_path` (null after 24 h, or 7 days if held), `photo_phash`, `check_failures` (text array), `status` (counted, held, removed) | Self and friends (`total_cents` self only; `photo_phash` and `check_failures` nobody, function only) | Edge Function only |
 | `receipt_fingerprints` | `hash` (primary key, unique), `visit_id`, `created_at` | Nobody (function only) | Edge Function only |
 | `feed_posts` | `id`, `visit_id`, `user_id`, `kind` (logged, badge, rivalry_result), `created_at` | Friends of `user_id` | Edge Function only |
 | `badges` / `user_badges` | `badges`: `id`, `name`, `description`; `user_badges`: `user_id`, `badge_id`, `earned_at`, `expires_at` | Friends | Edge Function only |
-| `rivalries` | `id`, `challenger_id`, `opponent_id`, `status` (pending, active, done), `starts_at`, `ends_at`, `challenger_points`, `opponent_points`, `winner_id`, `loser_title` | Both parties and friends | Challenger creates; opponent accepts; function settles |
+| `rivalries` | `id`, `challenger_id`, `opponent_id`, `status` (pending, active, done), `days` (3, 7 or 14), `starts_at`, `ends_at`, `challenger_points`, `opponent_points`, `winner_id` | Both parties and friends | Challenger creates; opponent accepts; function settles |
+| `capture_tokens` | `token` (primary key), `user_id`, `expires_at`, `used_at` | Nobody (function only) | Edge Function only |
+| `strikes` | `id`, `user_id`, `visit_id`, `reason`, `created_at` | Nobody (admin only) | Edge Function only |
 | `reports` | `id`, `reporter_id`, `target_user_id`, `visit_id`, `reason`, `created_at` | Nobody (admin only) | Any signed-in user |
 
 **View:** `leaderboard_points`: total points for the viewer's accepted friends plus themselves, highest first.
 
-**Edge Functions:** `submit-receipt`, `respond-friend-request`, `create-rivalry`, `settle-rivalries`, `cleanup-photos`, `validate-profile`, `delete-account`.
+**Edge Functions:** `submit-receipt`, `issue-capture-token`, `review-visit`, `respond-friend-request`, `create-rivalry`, `settle-rivalries`, `cleanup-photos`, `validate-profile`, `delete-account`.
 
 **Scheduled jobs:** `cleanup-photos` hourly; `settle-rivalries` daily at 12:05 AM US Central.
 
@@ -238,7 +275,7 @@ These are launch blockers: the App Store and Google Play reject social apps with
 - **Report and block:** every feed post and profile has a menu with Report and Block. Blocking removes the friendship and hides both users from each other everywhere.
 - **Account deletion in the app:** Settings → Delete account calls `delete-account`, which removes the auth user, profile, visits, photos and friendships.
 - **Privacy policy and terms:** hosted on fastfoodleague.live, linked from sign-up, Settings and both store listings.
-- **Photos:** strip EXIF and location before upload; private bucket; short-lived signed URLs (5 minutes); deleted after 24 hours.
+- **Photos:** strip EXIF and location before upload; private bucket; short-lived signed URLs (5 minutes); deleted after 24 hours (7 days for held visits under review).
 - **No live location:** feed posts show the chain and time but never a store address, so a post can't be used to find someone in real time.
 - **Username and name filtering:** reuse the waitlist filter (normalize look-alike characters, collapse repeats, block slurs and joke names, check email domains). Run it on the server in a `validate-profile` check, not just in the app.
 - **Notifications:** ask permission after the first logged receipt, not on first launch.
@@ -254,15 +291,15 @@ Build in this order; each step is done when its check passes on a real iPhone an
 3. **Friends.** Search by username, invite link, requests, accept, remove, block.
    - Done when: two test accounts can become friends and see each other; blocking hides both ways.
 4. **Receipt capture.** Camera screen, ML Kit parsing, confirm sheet, compressed upload, `submit-receipt` with all server checks and points.
-   - Done when: a real $12.47 receipt logs once for 22 points; the same receipt photographed again is rejected as already logged; a 3-day-old receipt is rejected; a $65 receipt scores 50.
+   - Done when: a real $12.47 receipt logs once for 12 points; the same receipt photographed again is rejected as already logged; a 3-day-old receipt is rejected; a $65 receipt is accepted, scores 30 and the confirm sheet says only $30 counts; the same receipt with an edited total is held; a photo of a receipt on a laptop screen is held; a request with made-up fields, no attestation or a reused capture token is rejected; a receipt whose items don't add up is held; none of the held receipts earn points or show in the feed.
 5. **Feed and leaderboard.** Feed with Realtime, Hall of Shame leaderboard, pinned own row.
    - Done when: friend B sees "A logged Taco Bell" within 5 seconds of A logging, and the board ranks by total points.
 6. **Badges and titles.** Award rules, title picker on the profile.
    - Done when: a $30+ receipt awards Big Spender, and passing the #1 friend moves Drive-Thru Demon (test with seeded data).
-7. **Rivalries.** Challenge, accept, live head-to-head, settlement, loser title.
-   - Done when: a 7-day rivalry settles automatically and applies the chosen title.
-8. **Photo cleanup.** Hourly job deletes receipt photos older than 24 hours.
-   - Done when: photos older than 24 hours are gone from storage and `photo_path` is cleared.
+7. **Rivalries.** Challenge with a length, accept, live head-to-head, settlement, Power Day.
+   - Done when: a 3-day rivalry settles automatically; the next day the winner's $30 receipt scores 45 and the loser's scores 27; the day after that both score 30 again; a tie changes neither.
+8. **Photo cleanup.** Hourly job deletes receipt photos older than 24 hours (7 days for held visits).
+   - Done when: photos past their limit are gone from storage and `photo_path` is cleared; a held visit's photo is still there at 25 hours.
 9. **Notifications.** Daily reminder at the user's chosen time, friend and rivalry pushes.
 10. **Store readiness.** Report and block everywhere, account deletion, privacy policy links, app icon, splash screen, TestFlight build for the waitlist.
 
@@ -270,5 +307,6 @@ Build in this order; each step is done when its check passes on a real iPhone an
 
 - Use the design tokens from the Design system section; no hard-coded colors or font sizes in components.
 - Never compute points, streaks or badges in the app. The app displays what the server returns.
+- A receipt scores only if it passes every check in Fake receipt defense. Never add a score, weight or point threshold that lets a failed check through. Use only server-read fields for points, keep check settings out of the app, and never show users which check failed.
 - Every Supabase table gets row-level security before any screen reads from it.
 - Keep secrets (Supabase service role key, Sentry DSN for the server) out of the app bundle; the app only uses the public anon key.
