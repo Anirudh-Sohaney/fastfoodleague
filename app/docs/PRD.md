@@ -71,68 +71,86 @@ The app is React Native on Expo with Supabase as the whole backend, and everythi
 
 ## Design system
 
-The app uses the Drive-Thru Daylight palette (the waitlist colors) as its only theme (no dark mode in the MVP), with Rubik for UI text and Courier Prime for receipts. Mockups of every MVP screen are in the Fast Food League App Design canvas.
+The app uses the Ketchup / Mustard / Lettuce palette (Color Hunt `#D90000` / `#FFEA93` / `#8DB355` / `#000000`) as its only theme (no dark mode in the MVP). Screens sit on mustard; content sits on cream "paper" cards outlined in black ink, like a sticker. JetBrains Mono is the UI font and Courier Prime is for receipts. `src/theme/tokens.ts` holds the live values; components never hard-code colors.
 
 ### Color tokens
 
 | Token | Color | Use |
 | --- | --- | --- |
-| bg | #FFF8E8 | Screen background |
-| surface | #FFFFFF | Cards, tab bar, list groups |
-| surfaceSoft | #FFF1CC | Secondary buttons, pinned rows |
-| text | #1F1A17 | Primary text, icons |
-| textMuted | #5A4E46 | Timestamps, captions, inactive tabs |
-| primary | #E65747 | Log button, primary actions, your rivalry bar |
-| onPrimary | #1F1A17 | Text on primary (never white: white fails contrast) |
-| highlight | #F5C46B | Points chips, active tab pill |
-| win | #90DCCA | Rivalry opponent bar, wins, accept |
-| divider | #F3EAD3 | Row separators |
-| camera | #15110E | Camera screen background only (dark so the receipt stands out) |
+| bg | #FFEA93 | Mustard screen background, including sign-up |
+| surface | #FFF8E1 | Cream cards, rows, inputs, tab bar |
+| surfaceSoft | #FFE066 | Selected options, the user's own leaderboard row, active tab pill |
+| text | #000000 | Text, icons and every outline |
+| textMuted | #5C5C5C | Timestamps, captions, inactive tabs |
+| primary | #D90000 | Log button, primary buttons, your rivalry bar, rank 1 |
+| onPrimary | #FFFFFF | Text on primary |
+| highlight | #FFEA93 | Points chips, light text on dark cards |
+| win | #8DB355 | Wins, Accept, visit stat icons |
+| divider | #EAD9A0 | Row separators |
+| camera | #0D0D0D | Camera screen background only |
+| fireCream, fireMustard, fireOrange, fireRed | #FFF8E8, #F5C46B, #FF8A3D, #E65747 | Power Day fire animation only |
 
 ### Type
 
-Rubik and Courier Prime from Google Fonts via `@expo-google-fonts`.
+JetBrains Mono and Courier Prime from Google Fonts via `@expo-google-fonts`. Bold is only for headings; elsewhere emphasis comes from Medium weight and color.
 
 | Style | Font and size | Use |
 | --- | --- | --- |
-| Display | Rubik 30, ExtraBold | Screen titles |
-| Title | Rubik 22, Bold | Card titles, sheet titles |
-| Body | Rubik 15 to 16, Regular | Feed text, descriptions |
-| Label | Rubik 12 to 13, SemiBold, uppercase with 0.04 to 0.06 em tracking | Section headers, chips |
-| Number | Rubik 26 to 30, ExtraBold | Scores and stats |
-| Receipt | Courier Prime 14 to 17, Bold | Anything printed on a receipt |
+| Display | JetBrains Mono Bold 28 | Screen titles |
+| Title | JetBrains Mono Bold 20 to 22 | Card titles, feed headlines, sheet titles |
+| Body | JetBrains Mono Regular 14 to 15 | Feed text, descriptions |
+| Label | JetBrains Mono Medium 13 to 14 | Section headers, chips, tab labels (12) |
+| Number | JetBrains Mono Medium 28 to 40 | Scores and stats |
+| Receipt | Courier Prime 14 to 16 | Anything printed on a receipt |
 
 Support Dynamic Type: sizes scale with the system setting; layouts wrap instead of truncating.
 
 ### Shape and spacing
 
 - Spacing scale: 4, 8, 12, 16, 20, 24. Screen side padding 20.
-- Corner radius: 12 buttons, 16 to 20 cards, 24 hero cards, 999 chips and pills.
-- No borders or drop shadows on cards; separation comes from the cream background against white surfaces. The only shadow is on floating elements (pinned leaderboard row, bottom sheets).
+- Corner radius: 12 buttons, 16 to 20 cards, 24 hero cards, 32 feed cards, 999 chips and pills.
+- Every cream container (cards, rows, inputs, chips, tab bar) has a 2 px black outline. Shadows only on floating elements: the tab bar and bottom sheets.
 - Icons: Lucide (`lucide-react-native`), 2 px stroke, 24 px in the tab bar, 18 to 22 px elsewhere. No emoji in the UI.
+
+### Motion
+
+- Built-in React Native `Animated` and `LayoutAnimation` for UI motion; Reanimated for the Power Day fire.
+- Every animation respects Reduce Motion: it either jumps to the end state or doesn't run.
+- Examples: the sign-in / sign-up switch slides its red pill; the tab bar's highlight pill slides between tabs; leaderboard rows glide to new ranks when the period changes.
 
 ### Tab bar
 
-- Five items, always labeled: Feed, Board, Log, Rivals, You.
-- Log is a raised 64 px circle in primary with a camera icon; it opens the camera as a full-screen modal.
-- Active tab: highlight pill (56 × 32) behind the icon, bold label, `aria-current` / `accessibilityState.selected`. Inactive: textMuted.
-- Each tab target at least 48 × 56 px. The bar is 64 px tall plus the bottom safe area, and stays visible on every screen except the camera.
+- A floating cream capsule with a 2 px outline and a soft shadow, inset 16 from the screen edges and sitting just above the bottom safe area. Screens scroll underneath it.
+- Five equal slots, always labeled: Feed, Board, Log, Rivals, You.
+- Log is a 52 px red circle with a camera icon in the middle slot; it opens the camera as a full-screen modal.
+- Active tab: a surfaceSoft pill behind the icon and label that slides to the selected tab; `accessibilityState.selected`. Inactive: textMuted.
+- Visible on every tab screen; hidden on the camera and pushed screens.
 
 ## Screens and navigation
 
-The app has four tab screens plus the Log camera modal; the design canvas has a mockup of each, matched to the rows below.
+The app has four tab screens plus the Log camera modal.
 
 | Screen | Route | What it shows | Main actions |
 | --- | --- | --- | --- |
-| Feed (home) | `/(tabs)/feed` | Title, a dark rivalry strip (you vs rival, split progress bar, days left), then posts newest first: who logged where and when, with points; badge posts; rivalry results | Notifications bell; tap rivalry strip to open Rivals; long-press a post for Report and Block |
-| Board | `/(tabs)/board` | Hall of Shame: podium for the top 3 with heights showing rank, ranks 4 and down in a list with title badges, and the user's own row pinned above the tab bar with "X pts behind [name]" | Tap a person to open their profile |
+| Feed (home) | `/(tabs)/feed` | Title, a dark rivalry strip (you vs rival, split progress bar, days left), then one large outlined card per post, newest first. Each card: who did it on top ("Jake hit"), the headline (the chain, the badge name, or "Beat Sam 64–41"), a detail line for badges and rivalry results, then "15h ago · 2:13 AM" and the points chip for logged visits. A big rounded-square avatar sits on the right; rivalry results show the winner's and loser's avatars overlapping. | Notifications bell; tap the rivalry strip to open Rivals; tap a card to open that friend's profile; long-press a card for Report and Block |
+| Board | `/(tabs)/board` | Hall of Shame: one outlined card with "This week" and "All time" chips, then the ranked list. Each row: avatar, "1. Jake" (rank 1 in red), points and visits for the chosen period. The user's own row is highlighted, and when it's scrolled out of view a floating copy pins just above the tab bar. A "Find your friends" search pill ends the card. | Switch period; tap a person to open their profile |
 | Log | `/log` (full-screen modal) | Camera view on a dark background, receipt guide frame with corner marks, hint text, shutter. After capture: a cream bottom sheet with the parsed receipt in Courier Prime and the points it earns, Rescan and Log it | Close, flash, shutter, Rescan, Log it |
-| Rivals | `/(tabs)/rivals` | Active rivalry card (avatars, VS, points in the 7 days, split bar, who leads and by how much, the Power Day stakes), incoming challenges with Accept and Not now, past rivalries with Won and Lost tags | New rivalry (pick friend, pick length, see the stakes) |
-| You | `/(tabs)/you` | Profile card (avatar, name, username, chosen title), stats (total points, visits, total spent), top chain, badge grid with progress on locked badges | Settings: reminder time, notifications, privacy policy, blocked users, delete account |
+| Rivals | `/(tabs)/rivals` | Active rivalry card (avatars, VS, points so far, split bar, who leads and by how much, a line like "One $16 order flips it", the Power Day stakes), incoming challenges with Accept and Not now, past rivalries with Won and Lost tags | New rivalry (pick friend, pick length, see the stakes) |
+| You | `/(tabs)/you` | Profile card (avatar, name, username, chosen title), stats (total points, rank, visits, total spent, top chain), badge grid with progress on locked badges | Settings: reminder time, notifications, privacy policy, blocked users, delete account |
 
-Other screens (not mocked yet, follow the same system): sign-up and age gate, username setup, add friends (search plus invite link share sheet), friend profile, new rivalry flow, settings.
+Other screens:
 
-Empty states: Feed with no friends shows an invite card; Board with fewer than 3 people hides the podium; Rivals with none shows a "Start your first rivalry" card.
+- **Sign-up / sign-in** (`/(auth)/welcome`): mustard background, a two-option switch (Sign in / Sign up) whose red pill slides between them, the logo, name and email fields, then Google and Apple buttons. Age gate and username setup follow.
+- **Friend profile** (`/friend/[id]`): avatar, title, name; a stat strip (points, rank, record against you, run count and top chain); two tiles for total spent and spent per run; the live head-to-head if you're rivals. Challenge button, and a menu for Report and Block.
+- **New rivalry** (`/rivalry/new`, modal), three steps:
+  1. "Who's your rival?": pick a friend (skipped when started from their profile).
+  2. "How long?": 3 days, 1 week (default) or 2 weeks.
+  3. "The stakes": a black card "If you win · ⚡ 1.5x · POWER DAY" with the Taco Bell example, and a cream card "If you lose · 0.9x for a day". Then "Challenge [name]".
+- **Power Day fire animation** (`PowerDayText`, on the stakes card): a fire gradient sweeps through the POWER DAY letters, embers rise behind them, and the ⚡ pulses. The first time the card appears, the text springs in, shakes and bursts embers. Loops pause off screen. With Reduce Motion on, nothing moves and the text shows a still gradient.
+- **Add friends**: search plus an invite-link share sheet.
+- **Notifications** and **Settings**: follow the same system.
+
+Empty states: Feed with no friends shows an invite card; Board with only the user shows "A league of one." with Invite friends; Rivals with none shows a "Start your first rivalry" card.
 
 ## Features and game rules
 
