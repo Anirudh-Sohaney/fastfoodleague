@@ -1,0 +1,94 @@
+// Shapes mirror the Supabase tables in the build spec so the mock layer can be
+// swapped for real queries without touching screens.
+
+export type AvatarTone = 'primary' | 'win' | 'highlight' | 'soft' | 'ink';
+
+export type Profile = {
+  id: string;
+  username: string;
+  firstName: string;
+  avatarTone: AvatarTone;
+  title: string | null;
+  totalPoints: number;
+  /** Counted visits, all time. */
+  visitCount: number;
+  /** Points and counted visits since Monday 12:00 AM US Central. */
+  weekPoints: number;
+  weekVisits: number;
+  /** Sum of counted visits' order totals, all time. Friends can see it; points stay the ranking. */
+  totalSpentCents: number;
+  /** Chain with the most counted visits, or null before the first visit. */
+  topChain: string | null;
+  /** When total_points was reached; ties go to whoever got there first. */
+  reachedAt: string;
+};
+
+export type FeedPost =
+  | { id: string; kind: 'logged'; userId: string; chain: string; points: number; createdAt: string }
+  | { id: string; kind: 'badge'; userId: string; badgeName: string; reason: string; createdAt: string }
+  | {
+      id: string;
+      kind: 'rivalry_result';
+      winnerId: string;
+      loserId: string;
+      winnerPoints: number;
+      loserPoints: number;
+      createdAt: string;
+    };
+
+export type RivalryStatus = 'pending' | 'active' | 'done';
+
+export type Rivalry = {
+  id: string;
+  challengerId: string;
+  opponentId: string;
+  status: RivalryStatus;
+  startsAt: string;
+  endsAt: string;
+  challengerPoints: number;
+  opponentPoints: number;
+  winnerId: string | null;
+  /** Rivalry length the challenger picked. The clock starts when the friend accepts. */
+  days: number;
+};
+
+export type BadgeId = 'drive-thru-demon' | 'big-spender' | 'baja-blast-addict' | 'loyal-soldier' | 'the-tourist';
+
+export type Badge = {
+  id: BadgeId;
+  name: string;
+  description: string;
+  earnedAt: string | null;
+  progress: { current: number; total: number; unit: string } | null;
+};
+
+export type MyStats = {
+  visits: number;
+  totalSpentCents: number;
+  topChain: { name: string; visits: number } | null;
+};
+
+export type ParsedReceipt = {
+  chain: string;
+  storeNumber: string;
+  purchasedAt: string;
+  totalCents: number;
+  orderNumber: string | null;
+  lines: { label: string; amount: string }[];
+};
+
+export type ReceiptQuote = {
+  /** One point per dollar, times any active multiplier, rounded to a whole point. */
+  points: number;
+  /** 1 normally; 1.5 on a Power Day, 0.9 the day after losing a rivalry. */
+  multiplier: number;
+};
+
+export type Notification = {
+  id: string;
+  kind: 'friend_request' | 'rivalry' | 'passed' | 'badge';
+  userId: string;
+  text: string;
+  createdAt: string;
+  read: boolean;
+};

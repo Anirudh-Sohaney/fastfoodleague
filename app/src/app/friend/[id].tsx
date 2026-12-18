@@ -1,0 +1,109 @@
+import { router, useLocalSearchParams } from 'expo-router';
+import { Ellipsis, Swords } from 'lucide-react-native';
+import { useMemo, useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import { ProfileHeader, StatStrip, StatTile } from '@/components/ProfileParts';
+import { ReportBlockSheet } from '@/components/ReportBlockSheet';
+import { StackScreen } from '@/components/StackScreen';
+import { Button, Card, IconButton, SplitBar } from '@/components/ui';
+import { ME_ID, useGameplayStore } from '@/data/store';
+import { daysLeft, money } from '@/lib/format';
+import { space, type } from '@/theme/tokens';
+
+export default function FriendProfile() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const store = useGameplayStore();
+  const [menu, setMenu] = useState(false);
+  const person = store.profiles.find((p) => p.id === id);
+
+  const rank = useMemo(() => {
+    const ranked = [...store.profiles].sort(
+      (a, b) => b.totalPoints - a.totalPoints || a.reachedAt.localeCompare(b.reachedAt),
+    );
+    return ranked.findIndex((p) => p.id === id) + 1;
+  }, [store.profiles, id]);
+
+  const between = store.rivalries.filter(
+    (r) => (r.challengerId === ME_ID && r.opponentId === id) || (r.opponentId === ME_ID && r.challengerId === id),
+  );
+  const wins = between.filter((r) => r.status === 'done' && r.winnerId === ME_ID).length;
+  const losses = between.filter((r) => r.status === 'done' && r.winnerId === id).length;
+  const live = between.find((r) => r.status === 'active' || r.status === 'pending');
+
+  if (!person) {
+    return (
+      <StackScreen title="Not found">
+        <Text style={type.bodySmall}>This profile isn’t available.</Text>
+      </StackScreen>
+    );
+  }
+
+  const myPts = live ? (live.challengerId === ME_ID ? live.challengerPoints : live.opponentPoints) : 0;
+  const theirPts = live ? (live.challengerId === ME_ID ? live.opponentPoints : live.challengerPoints) : 0;
+
+  return (
+    <StackScreen
+      right={
+        <IconButton icon={Ellipsis} label={`More options for ${person.firstName}`} onPress={() => setMenu(true)} />
+      }
+      footer={
+        live ? null : (
+          <Button
+            label={`Challenge ${person.firstName}`}
+            icon={Swords}
+            onPress={() => router.push({ pathname: '/rivalry/new', params: { friend: person.id } })}
+          />
+        )
+      }
+    >
+      <ProfileHeader profile={person} />
+
+      <StatStrip
+        items={[
+          { value: String(person.totalPoints), label: 'Points', accent: true },
+          { value: `#${rank}`, label: 'Rank' },
+          { value: `${wins}–${losses}`, label: 'Vs you' },
+        ]}
+        footer={[
+          `${person.visitCount} ${person.visitCount === 1 ? 'run' : 'runs'}`,
+          person.topChain ? `mostly ${person.topChain}` : null,
+        ]
+          .filter(Boolean)
+          .join(' · ')}
+      />
+
+      {/* Points rank the board; money is just for the bragging (and the concern). */}
+      <View style={styles.money}>
+        <StatTile value={money(person.totalSpentCents)} label="Spent" tone="highlight" />
+        <StatTile
+          value={person.visitCount > 0 ? money(Math.round(person.totalSpentCents / person.visitCount)) : '–'}
+          label="Per run"
+        />
+      </View>
+
+      {live && live.status === 'active' ? (
+        <Card style={styles.h2h}>
+          <View style={styles.h2hTop}>
+            <Text style={type.bodyStrong}>
+              You {myPts} · {person.firstName} {theirPts}
+            </Text>
+            <Text style={type.bodySmall}>{daysLeft(live.endsAt)}</Text>
+          </View>
+          <SplitBar left={myPts} right={theirPts} />
+        </Card>
+      ) : null}
+
+      <ReportBlockSheet
+        userId={menu ? person.id : null}
+        onClose={() => setMenu(false)}
+        onBlocked={() => router.back()}
+      />
+    </StackScreen>
+  );
+}
+
+const styles = StyleSheet.create({
+  money: { flexDirection: 'row', gap: space.md, marginTop: space.md },
+  h2h: { padding: space.lg, gap: space.md, marginTop: space.md },
+  h2hTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
+});

@@ -1,0 +1,277 @@
+import { router } from 'expo-router';
+import { Plus, Swords, Zap } from 'lucide-react-native';
+import { Fragment } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import { Screen } from '@/components/Screen';
+import {
+  Avatar,
+  Button,
+  Card,
+  Divider,
+  EmptyState,
+  Num,
+  Press,
+  ScreenTitle,
+  SectionLabel,
+  SplitBar,
+  Tag,
+} from '@/components/ui';
+import { POWER_DAY, rivalryLength } from '@/data/rules';
+import { ME_ID, useGameplayStore } from '@/data/store';
+import type { Rivalry } from '@/data/types';
+import { dateRange, daysLeft } from '@/lib/format';
+import { haptic } from '@/lib/haptics';
+import { colors, fonts, radius, space, type } from '@/theme/tokens';
+
+function sides(r: Rivalry) {
+  const meChallenger = r.challengerId === ME_ID;
+  return {
+    themId: meChallenger ? r.opponentId : r.challengerId,
+    mine: meChallenger ? r.challengerPoints : r.opponentPoints,
+    theirs: meChallenger ? r.opponentPoints : r.challengerPoints,
+  };
+}
+
+function headline(name: string, mine: number, theirs: number) {
+  const gap = Math.abs(mine - theirs);
+  if (gap === 0) return 'Dead heat';
+  if (mine > theirs) return gap >= 20 ? 'You’re running away with it' : 'You’re ahead';
+  return gap >= 15 ? `${name}’s pulling away` : `${name} is just ahead`;
+}
+
+function flipLine(name: string, mine: number, theirs: number) {
+  // The headline and scores already say who leads; this line is just the roast.
+  if (mine > theirs) return 'Don’t get comfortable.';
+  const need = theirs - mine + 1;
+  if (mine === theirs) return 'Next run takes it.';
+  // Points are dollars, so the gap is the size of the order that closes it.
+  if (need <= 5) return 'Any run flips it.';
+  if (need <= 40) return `One $${need} order flips it.`;
+  return `${name} is cooking you.`;
+}
+
+export default function Rivals() {
+  const store = useGameplayStore();
+  const mineAll = store.rivalries.filter((r) => r.challengerId === ME_ID || r.opponentId === ME_ID);
+  const active = mineAll.filter((r) => r.status === 'active');
+  const incoming = mineAll.filter((r) => r.status === 'pending' && r.opponentId === ME_ID);
+  const outgoing = mineAll.filter((r) => r.status === 'pending' && r.challengerId === ME_ID);
+  const past = mineAll.filter((r) => r.status === 'done').sort((a, b) => b.endsAt.localeCompare(a.endsAt));
+
+  return (
+    <Screen>
+      <ScreenTitle
+        right={<Button label="New rivalry" icon={Plus} compact onPress={() => router.push('/rivalry/new')} />}
+      >
+        Rivals
+      </ScreenTitle>
+
+      {active.length === 0 ? (
+        <EmptyState
+          icon={Swords}
+          title="No enemies yet."
+          action="Start your first rivalry"
+          onPress={() => router.push('/rivalry/new')}
+        />
+      ) : (
+        <View style={{ gap: space.lg }}>
+          {active.map((r) => (
+            <ActiveRivalry key={r.id} rivalry={r} />
+          ))}
+        </View>
+      )}
+
+      {incoming.length + outgoing.length > 0 ? (
+        <>
+          <SectionLabel>Challenges</SectionLabel>
+          <View style={{ gap: space.md }}>
+            {incoming.map((r) => {
+              const them = store.profile(r.challengerId)!;
+              return (
+                <Card key={r.id} style={styles.challenge}>
+                  <View style={styles.challengeTop}>
+                    <Avatar name={them.firstName} tone={them.avatarTone} size={44} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={[type.body, { color: colors.textMuted }]}>
+                        <Text style={styles.strong}>{them.firstName}</Text> challenged you
+                      </Text>
+                      <Text style={type.bodySmall}>{rivalryLength(r.days)} · winner gets a Power Day</Text>
+                    </View>
+                  </View>
+                  <View style={styles.challengeActions}>
+                    <Button
+                      label="Not now"
+                      variant="soft"
+                      style={{ flex: 1 }}
+                      onPress={() => store.respondToRivalry(r.id, false)}
+                    />
+                    <Button
+                      label="Accept"
+                      variant="win"
+                      style={{ flex: 1 }}
+                      onPress={() => {
+                        haptic.success();
+                        store.respondToRivalry(r.id, true);
+                      }}
+                    />
+                  </View>
+                </Card>
+              );
+            })}
+            {outgoing.map((r) => {
+              const them = store.profile(r.opponentId)!;
+              return (
+                <Card key={r.id} style={[styles.challenge, styles.challengeTop]}>
+                  <Avatar name={them.firstName} tone={them.avatarTone} size={44} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={[type.body, { color: colors.textMuted }]}>
+                      Waiting on <Text style={styles.strong}>{them.firstName}</Text>
+                    </Text>
+                    <Text style={type.bodySmall}>{rivalryLength(r.days)} · winner gets a Power Day</Text>
+                  </View>
+                </Card>
+              );
+            })}
+          </View>
+        </>
+      ) : null}
+
+      {past.length > 0 ? (
+        <>
+          <SectionLabel>Past rivalries</SectionLabel>
+          <Card>
+            {past.map((r, i) => {
+              const { themId, mine, theirs } = sides(r);
+              const them = store.profile(themId);
+              const won = r.winnerId === ME_ID;
+              return (
+                <Fragment key={r.id}>
+                  {i > 0 ? <Divider /> : null}
+                  <Press
+                    scaleTo={0.99}
+                    onPress={() => router.push({ pathname: '/friend/[id]', params: { id: themId } })}
+                    style={styles.pastRow}
+                    accessibilityLabel={`${won ? 'Won' : 'Lost'} versus ${them?.firstName}, ${mine} to ${theirs}`}
+                  >
+                    <Tag label={won ? 'Won' : 'Lost'} fill={won ? colors.win : colors.divider} />
+                    <Text style={[type.body, styles.tabular, { flex: 1 }]} numberOfLines={1}>
+                      vs {them?.firstName} · {mine} to {theirs}
+                    </Text>
+                    <Text style={type.bodySmall}>{dateRange(r.startsAt, r.endsAt)}</Text>
+                  </Press>
+                </Fragment>
+              );
+            })}
+          </Card>
+        </>
+      ) : null}
+    </Screen>
+  );
+}
+
+function ActiveRivalry({ rivalry }: { rivalry: Rivalry }) {
+  const store = useGameplayStore();
+  const { themId, mine, theirs } = sides(rivalry);
+  const them = store.profile(themId)!;
+  const me = store.me;
+  return (
+    <Card style={styles.hero}>
+      <View style={styles.heroTop}>
+        <Text style={[type.title, { flex: 1 }]}>{headline(them.firstName, mine, theirs)}</Text>
+        <Text style={[type.bodySmall, styles.strong]}>{daysLeft(rivalry.endsAt)}</Text>
+      </View>
+
+      <View style={styles.versus}>
+        <Side name="You" initial={me.firstName} tone={me.avatarTone} points={mine} trailing={mine < theirs} />
+        <Text style={styles.vs}>vs</Text>
+        <Side
+          name={them.firstName}
+          initial={them.firstName}
+          tone={them.avatarTone}
+          points={theirs}
+          trailing={theirs < mine}
+          onPress={() => router.push({ pathname: '/friend/[id]', params: { id: them.id } })}
+        />
+      </View>
+
+      <SplitBar left={mine} right={theirs} height={14} />
+      <Text style={[type.body, { textAlign: 'center' }]}>{flipLine(them.firstName, mine, theirs)}</Text>
+
+      <View style={styles.stakes}>
+        <Zap size={20} color={colors.highlight} strokeWidth={2} />
+        <Text style={styles.stakesText}>
+          Winner gets a <Text style={{ color: colors.highlight, fontFamily: fonts.medium }}>{POWER_DAY.win}x Power Day</Text>
+          . Loser earns {POWER_DAY.lose}x.
+        </Text>
+      </View>
+    </Card>
+  );
+}
+
+function Side({
+  name,
+  initial,
+  tone,
+  points,
+  trailing,
+  onPress,
+}: {
+  name: string;
+  initial: string;
+  tone: Parameters<typeof Avatar>[0]['tone'];
+  points: number;
+  trailing?: boolean;
+  onPress?: () => void;
+}) {
+  const inner = (
+    <>
+      <Avatar name={initial} tone={tone} size={84} />
+      <Text style={[type.body, { marginTop: space.sm }]}>{name}</Text>
+      <Num
+        style={{ fontSize: 40, lineHeight: 46, letterSpacing: -1.5, color: trailing ? colors.textMuted : colors.text }}
+      >
+        {points}
+      </Num>
+    </>
+  );
+  return onPress ? (
+    <Press onPress={onPress} style={styles.side} accessibilityLabel={`${name}, ${points} points`}>
+      {inner}
+    </Press>
+  ) : (
+    <View style={styles.side} accessible accessibilityLabel={`${name}, ${points} points`}>
+      {inner}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  hero: { borderRadius: radius.hero, padding: space.xl, gap: space.lg },
+  heroTop: { flexDirection: 'row', alignItems: 'baseline', gap: space.md },
+  versus: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around' },
+  side: { alignItems: 'center', minWidth: 110 },
+  vs: { ...type.bodySmall, marginBottom: space.xxl + space.lg },
+  stakes: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    backgroundColor: colors.text,
+    borderRadius: radius.cardSm,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.md + 2,
+  },
+  stakesText: { ...type.body, fontSize: 15, color: colors.surface, flex: 1 },
+  challenge: { padding: space.lg, gap: space.lg },
+  challengeTop: { flexDirection: 'row', alignItems: 'center', gap: space.md + 2 },
+  challengeActions: { flexDirection: 'row', gap: space.md },
+  pastRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    paddingHorizontal: space.lg,
+    minHeight: 60,
+    backgroundColor: colors.surface,
+  },
+  strong: { fontFamily: fonts.medium, color: colors.text },
+  tabular: { fontVariant: ['tabular-nums'] },
+});

@@ -1,0 +1,107 @@
+import { router } from 'expo-router';
+import { Check, Settings, UserPlus } from 'lucide-react-native';
+import { useMemo, useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import { BadgeGrid, ProfileHeader, StatStrip, badgeIcon } from '@/components/ProfileParts';
+import { Screen } from '@/components/Screen';
+import { Sheet } from '@/components/Sheet';
+import { Button, IconButton, Press, ScreenTitle, SectionLabel } from '@/components/ui';
+import { ME_ID, useGameplayStore } from '@/data/store';
+import { money } from '@/lib/format';
+import { colors, outline, radius, space, type } from '@/theme/tokens';
+
+export default function You() {
+  const store = useGameplayStore();
+  const [picking, setPicking] = useState(false);
+  const me = store.me;
+  const earned = store.badges.filter((b) => b.earnedAt);
+
+  const rank = useMemo(() => {
+    const ranked = [...store.profiles].sort(
+      (a, b) => b.totalPoints - a.totalPoints || a.reachedAt.localeCompare(b.reachedAt),
+    );
+    return ranked.findIndex((p) => p.id === ME_ID) + 1;
+  }, [store.profiles]);
+
+  return (
+    <Screen>
+      <ScreenTitle right={<IconButton icon={Settings} label="Settings" onPress={() => router.push('/settings')} />}>
+        You
+      </ScreenTitle>
+
+      <ProfileHeader profile={me} onTitlePress={earned.length > 0 ? () => setPicking(true) : undefined} />
+
+      <StatStrip
+        items={[
+          { value: String(me.totalPoints), label: 'Points', accent: true },
+          { value: `#${rank}`, label: 'Rank' },
+          { value: String(store.stats.visits), label: 'Runs' },
+        ]}
+        footer={[
+          `${money(store.stats.totalSpentCents)} spent`,
+          store.stats.topChain ? `mostly ${store.stats.topChain.name}` : null,
+        ]
+          .filter(Boolean)
+          .join(' · ')}
+      />
+
+      <SectionLabel>Badges</SectionLabel>
+      <BadgeGrid badges={store.badges} />
+
+      <Button
+        label="Add friends"
+        icon={UserPlus}
+        variant="surface"
+        style={{ marginTop: space.xxl }}
+        onPress={() => router.push('/friends')}
+      />
+
+      <Sheet visible={picking} onClose={() => setPicking(false)} title="Your title">
+        {earned.map((b) => {
+          const IconCmp = badgeIcon[b.id];
+          const on = me.title === b.name;
+          return (
+            <Press
+              key={b.id}
+              onPress={() => {
+                store.setTitle(b.name);
+                setPicking(false);
+              }}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: on }}
+              style={[styles.option, on && { backgroundColor: colors.surfaceSoft }]}
+            >
+              <View style={styles.optionIcon}>
+                <IconCmp size={20} color={colors.text} strokeWidth={2} />
+              </View>
+              <Text style={[type.bodyStrong, { flex: 1 }]}>{b.name}</Text>
+              {on ? <Check size={22} color={colors.text} strokeWidth={2.5} /> : null}
+            </Press>
+          );
+        })}
+      </Sheet>
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  option: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    minHeight: 56,
+    paddingHorizontal: space.lg,
+    borderRadius: radius.cardSm,
+    backgroundColor: colors.surface,
+    ...outline,
+    marginBottom: space.sm,
+  },
+  optionIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.highlight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+});
