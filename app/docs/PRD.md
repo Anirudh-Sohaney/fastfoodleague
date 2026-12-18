@@ -88,7 +88,8 @@ The app uses the Ketchup / Mustard / Lettuce palette (Color Hunt `#D90000` / `#F
 | win | #8DB355 | Wins, Accept, visit stat icons |
 | divider | #EAD9A0 | Row separators |
 | camera | #0D0D0D | Camera screen background only |
-| fireCream, fireMustard, fireOrange, fireRed | #FFF8E8, #F5C46B, #FF8A3D, #E65747 | Power Day fire animation only |
+| fireCream, fireMustard, fireOrange, fireRed | #FFF8E8, #F5C46B, #FF8A3D, #E65747 | Power Day fire animation; fireMustard also draws the stakes screen's crack, VS and card ring |
+| vsLeft, vsRight | #E65747, #1F1A17 | The two halves of the stakes screen's versus split (you, then the rival) |
 
 ### Type
 
@@ -114,9 +115,9 @@ Support Dynamic Type: sizes scale with the system setting; layouts wrap instead 
 
 ### Motion
 
-- Built-in React Native `Animated` and `LayoutAnimation` for UI motion; Reanimated for the Power Day fire.
+- Built-in React Native `Animated` and `LayoutAnimation` for everyday UI motion. Reanimated for the Power Day fire, the stakes screen's versus entrance, and the new-rivalry step transitions, so those run on the UI thread.
 - Every animation respects Reduce Motion: it either jumps to the end state or doesn't run.
-- Examples: the sign-in / sign-up switch slides its red pill; the tab bar's highlight pill slides between tabs; leaderboard rows glide to new ranks when the period changes.
+- Examples: the sign-in / sign-up switch slides its red pill; the tab bar's highlight pill slides between tabs; leaderboard rows glide to new ranks when the period changes; new-rivalry steps slide like a stack push (forward from the right, back from the left, 300 ms) and cross-fade into the stakes step.
 
 ### Tab bar
 
@@ -145,8 +146,10 @@ Other screens:
 - **New rivalry** (`/rivalry/new`, modal), three steps:
   1. "Who's your rival?": pick a friend (skipped when started from their profile).
   2. "How long?": 3 days, 1 week (default) or 2 weeks.
-  3. "The stakes": a black card "If you win · ⚡ 1.5x · POWER DAY" with the Taco Bell example, and a cream card "If you lose · 0.9x for a day". Then "Challenge [name]".
-- **Power Day fire animation** (`PowerDayText`, on the stakes card): a fire gradient sweeps through the POWER DAY letters, embers rise behind them, and the ⚡ pulses. The first time the card appears, the text springs in, shakes and bursts embers. Loops pause off screen. With Reduce Motion on, nothing moves and the text shows a still gradient.
+  3. "The stakes", a full-screen 1v1 versus screen (`Versus`). The top ~60% splits along a jagged 7-segment crack: you on the left (vsLeft) with avatar, name, title, points and rivalry record; the rival lower on the right (vsRight) in cream text; a tilted "VS" on the crack. A black stakes card with a mustard ring overlaps the split: "WINNER TAKES", ⚡ "1.5x POWER DAY", "Winner earns 1.5x points for a day. Loser gets 0.9x." Below it "[length] · Most points wins" and "CHALLENGE [NAME]". Names and numbers come from the rivalry data.
+  - Entrance (~2.1 s, once per visit, one clock on the UI thread): the halves slide in from the sides, the crack draws segment by segment, your profile drops in and the rival's rises with a small bounce, VS slams in, the screen shakes once with a Medium haptic, then the card, the terms line and the button rise in. The fire loops start at 1.9 s. A tap anywhere skips to the end; the button can't be pressed until then.
+  - Steps move with a slide (forward from the right, back from the left); the stakes step cross-fades in because its entrance is the motion.
+- **Power Day fire animation** (`PowerDayText`): a fire gradient sweeps through the letters, embers rise behind them, and the ⚡ pulses. On its own it opens with a reveal (springs in, shakes, bursts embers). On the stakes screen the reveal is off: the sweep runs through "1.5x POWER DAY" every 2 s and the ⚡ pulses to 1.18x every 1.6 s, starting when the entrance reaches 1.9 s. Loops pause off screen. With Reduce Motion on, the stakes screen shows its final state at once and nothing moves.
 - **Add friends**: search plus an invite-link share sheet.
 - **Notifications** and **Settings**: follow the same system.
 
