@@ -228,6 +228,8 @@ Two boards. Friends is where people know each other; Everyone is there so nobody
   - One challenge out at a time (above) also keeps anyone from spamming strangers. `create_rivalry` enforces it with the visibility rule and blocks.
   - Rivalry results between non-friends don't post to the feed. Everything else (scoring, Power Day, one rivalry at a time) works the same.
 - Whoever earns more points during the rivalry wins. A tie has no winner.
+- **Forfeit:** either player can give up an active rivalry from its card on Rivals, after a confirmation sheet. It ends right away with the scores so far and the other player wins. It counts as a normal loss: the winner gets the Power Day, the forfeiter the 0.9x day, and both wait it out. Past rivalries tag it "Forfeit" for the player who gave up. `forfeit_rivalry` does this on the server.
+- **Testing:** dev builds show "Skip wait (dev)" while the user is waiting out a multiplier day. It calls `dev_skip_rivalry_wait`, which works only for accounts an admin listed in `private.test_accounts`, and drops only that user's wait (the multiplier still applies).
 - **Stakes: the Power Day.** The day after a rivalry ends (US Central calendar day):
   - The winner's counted visits earn **1.5x** points.
   - The loser's counted visits earn **0.9x** points.
@@ -317,7 +319,7 @@ Ten table groups cover the MVP; every table has row-level security, and only Edg
 | `receipt_fingerprints` | `hash` (primary key, unique), `visit_id`, `created_at` | Nobody (function only) | Edge Function only |
 | `feed_posts` | `id`, `visit_id`, `user_id`, `kind` (logged, badge, rivalry_result), `created_at` | Friends of `user_id` | Edge Function only |
 | `badges` / `user_badges` | `badges`: `id`, `name`, `description`; `user_badges`: `user_id`, `badge_id`, `earned_at`, `expires_at` | Friends | Edge Function only |
-| `rivalries` | `id`, `challenger_id`, `opponent_id`, `status` (pending, active, done), `days` (3, 7 or 14), `starts_at`, `ends_at`, `challenger_points`, `opponent_points`, `winner_id` | Both parties; once accepted, friends of either party too when the two are friends | Challenger creates through `create_rivalry`; opponent accepts or declines through `respond_rivalry`; `settle_rivalries` closes it |
+| `rivalries` | `id`, `challenger_id`, `opponent_id`, `status` (pending, active, done), `days` (3, 7 or 14), `starts_at`, `ends_at`, `challenger_points`, `opponent_points`, `winner_id`, `forfeited_by` | Both parties; once accepted, friends of either party too when the two are friends | Challenger creates through `create_rivalry`; opponent accepts or declines through `respond_rivalry`; `settle_rivalries` closes it |
 | `capture_tokens` | `token` (primary key), `user_id`, `expires_at`, `used_at` | Nobody (function only) | Edge Function only |
 | `strikes` | `id`, `user_id`, `visit_id`, `reason`, `created_at` | Nobody (admin only) | Edge Function only |
 | `reports` | `id`, `reporter_id`, `target_user_id`, `visit_id`, `feed_post_id`, `reason`, `created_at` | Nobody (admin only) | Any signed-in user |
@@ -328,7 +330,7 @@ Ten table groups cover the MVP; every table has row-level security, and only Edg
 
 **Edge Functions:** `submit-receipt`, `issue-capture-token`, `review-visit`, `cleanup-photos`, `validate-profile`, `delete-account`.
 
-**Postgres functions (RPC, security definer, keyed to the caller):** `get_my_profile`, `username_available`, `public_cards`, `search_users`, `friend_requests`, `blocked_users`, `send_friend_request` (accepts instead if the other person already asked), `respond_friend_request`, `remove_friend`, `block_user` (also ends live rivalries between the two), `unblock_user`, `set_title`, `profile_stats`, `friends_leaderboard`, `everyone_leaderboard`, `create_rivalry`, `respond_rivalry`, `my_rivalry_lock`. Server-only: `settle_rivalries`. Live rivalry scores update by trigger whenever a visit changes.
+**Postgres functions (RPC, security definer, keyed to the caller):** `get_my_profile`, `username_available`, `public_cards`, `search_users`, `friend_requests`, `blocked_users`, `send_friend_request` (accepts instead if the other person already asked), `respond_friend_request`, `remove_friend`, `block_user` (also ends live rivalries between the two), `unblock_user`, `set_title`, `profile_stats`, `friends_leaderboard`, `everyone_leaderboard`, `create_rivalry`, `respond_rivalry`, `forfeit_rivalry`, `my_rivalry_lock`, `dev_skip_rivalry_wait` (test accounts only). Server-only: `settle_rivalries`. Live rivalry scores update by trigger whenever a visit changes.
 
 **Scheduled jobs:** `cleanup-photos` hourly; `settle_rivalries` hourly at :05 (pg_cron). Rivalries end the hour they were accepted plus their length; the Power Day is still the US Central day after `ends_at`.
 
