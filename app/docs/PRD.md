@@ -51,7 +51,7 @@ The app is React Native on Expo with Supabase as the whole backend, and everythi
 | --- | --- | --- |
 | App framework | React Native with Expo, TypeScript | Use an Expo development build (EAS Build), not Expo Go, because ML Kit needs native code |
 | Navigation | Expo Router | Bottom tab layout plus a modal route for the camera |
-| Camera | react-native-vision-camera | Live capture only. No photo library uploads |
+| Camera | expo-camera | Live capture only. No photo library uploads |
 | Receipt text | Google ML Kit Text Recognition (on-device) | Free, offline, works on iOS and Android. Used for the instant preview only; the server reads the photo itself |
 | Server receipt reading | Cloud OCR API called from `submit-receipt` (Google Cloud Vision is the default choice) | Source of truth for every receipt's fields. Paid past the free monthly quota; this is the one planned exception to the free-tier rule |
 | Device attestation | Apple App Attest and Google Play Integrity | Proves `submit-receipt` calls come from the real app on a real device. Check the current Expo SDK docs for a supported module before picking a library |
@@ -185,7 +185,7 @@ Two boards. Friends is where people know each other; Everyone is there so nobody
 - Totals never reset in the MVP (seasons are out of scope).
 - Only counted visits score. Held and removed visits never count, and an account with scoring turned off (3 strikes) is left off both boards.
 - The signed-in user's own row is always visible, pinned at the bottom when off screen, with how far behind the next person they are.
-- Each row shows rank movement since yesterday. The daily job snapshots every board's ranks at 12:00 AM US Central; movement is yesterday's rank minus today's.
+- Each row shows rank movement since yesterday: the rank each player held at 12:00 AM US Central today minus their rank now (computed from counted visits, so no snapshot job is needed). Players who joined today show no movement.
 
 **Friends (Hall of Shame):** the user and their accepted friends: name, points, streak and rank movement, and a tap opens the full profile (where visits and the rest live).
 
@@ -219,7 +219,7 @@ Two boards. Friends is where people know each other; Everyone is there so nobody
 - **Picking a rival:** the first step has a Friends / Everyone switch (Friends first when the user has friends). Everyone has username search, a "Close to your level" list (the players nearest the user's points), and a "Random rival" button that picks one of the 20 nearest. Friends, the user, blocked players and anyone already in a live rivalry with the user are left out.
 - **Rivals who aren't friends** see only each other's public card (see Leaderboards): username, avatar color and initial, title, points, streak, plus their rivalry record on the stakes screen. They are shown as "@username" everywhere (challenge cards, the rivalry card, the feed strip, notifications) and never by first name. Tapping them opens nothing; there is no full profile.
   - Only players shown on Everyone can challenge or be challenged by non-friends. Turning off "Show me on the Everyone leaderboard" turns this off both ways; friends can still challenge each other.
-  - A user can have at most 3 open (pending) challenges out to non-friends at once, so nobody spams strangers. `create-rivalry` enforces this, the visibility rule and blocks.
+  - A user can have at most 3 open (pending) challenges out to non-friends at once, so nobody spams strangers. `create_rivalry` enforces this, the visibility rule and blocks.
   - Rivalry results between non-friends don't post to the feed. Everything else (scoring, Power Day, one live rivalry per pair) works the same.
 - Whoever earns more points during the rivalry wins. A tie has no winner.
 - **Stakes: the Power Day.** The day after a rivalry ends (US Central calendar day):
@@ -237,6 +237,7 @@ Two boards. Friends is where people know each other; Everyone is there so nobody
 ### Daily reminder
 
 - One local notification per day at a time the user picks in settings (default 9:00 AM): "Any runs yesterday? Log the receipt before it gets lost." Users can turn it off.
+- The permission prompt appears after a logged receipt (the first one in practice, since the phone only asks once) or when the user turns the reminder on in Settings, never on first launch. If notifications are blocked, Settings shows an "Allow notifications" row that opens the phone's settings.
 
 ## Receipt pipeline
 
@@ -304,24 +305,28 @@ Ten table groups cover the MVP; every table has row-level security, and only Edg
 
 | Table | Key columns | Who can read | Who can write |
 | --- | --- | --- | --- |
-| `profiles` | `id` (= auth user id), `username` (unique), `first_name`, `avatar_color`, `title_badge_id`, `birth_year`, `reminder_time`, `show_on_everyone` (default true), `total_points`, `streak_days`, `last_visit_day`, `created_at` | Self and accepted friends (everyone else only through the Everyone function's public-card fields) | Self (except `title_badge_id` and `total_points`, set via function) |
-| `friendships` | `id`, `requester_id`, `addressee_id`, `status` (pending, accepted, blocked), `created_at` | Both parties | Requester creates; addressee accepts; either removes |
-| `visits` | `id`, `user_id`, `chain`, `store_number`, `total_cents`, `purchased_at`, `points`, `photo_path` (null after 24 h, or 7 days if held), `photo_phash`, `check_failures` (text array), `status` (counted, held, removed) | Self and friends (`total_cents` self only; `photo_phash` and `check_failures` nobody, function only) | Edge Function only |
+| `profiles` | `id` (= auth user id), `username` (unique), `first_name`, `avatar_tone` (a theme avatar tone), `title_badge_id`, `total_points`, `streak_days`, `last_visit_day`, `created_at` | Self and accepted friends (everyone else only through the public-card functions) | Created by `validate-profile`; self may change only `avatar_tone`; title via `set_title`; points and streak by the server |
+| `profile_private` | `id`, `birth_year` (null for Apple and Google), `reminder_time` (null = off), `show_on_everyone` (default true), `scoring_enabled` (false after 3 strikes) | Self only | Self may change `reminder_time` and `show_on_everyone`; the rest by the server |
+| `friendships` | `id`, `requester_id`, `addressee_id`, `status` (pending, accepted, blocked), `created_at`. One row per pair; for a block, the requester is the blocker | Both parties (a block row only by the blocker) | Only through `send_friend_request`, `respond_friend_request`, `remove_friend`, `block_user`, `unblock_user` |
+| `visits` | `id`, `user_id`, `chain`, `purchased_at`, `points`, `status` (counted, held, removed), `created_at` (capture time; decides the board period). The receipt migration adds `photo_path`, `photo_phash` and `check_failures` in server-only columns or tables | Self; friends see counted visits only | Edge Function only |
+| `visit_details` | `visit_id`, `user_id`, `store_number`, `total_cents`, `order_number` | Self only (friends get total spent only as a sum through `profile_stats`) | Edge Function only |
 | `receipt_fingerprints` | `hash` (primary key, unique), `visit_id`, `created_at` | Nobody (function only) | Edge Function only |
 | `feed_posts` | `id`, `visit_id`, `user_id`, `kind` (logged, badge, rivalry_result), `created_at` | Friends of `user_id` | Edge Function only |
 | `badges` / `user_badges` | `badges`: `id`, `name`, `description`; `user_badges`: `user_id`, `badge_id`, `earned_at`, `expires_at` | Friends | Edge Function only |
-| `rivalries` | `id`, `challenger_id`, `opponent_id`, `status` (pending, active, done), `days` (3, 7 or 14), `starts_at`, `ends_at`, `challenger_points`, `opponent_points`, `winner_id` | Both parties; their friends too when the two are friends | Challenger creates through `create-rivalry`; opponent accepts; function settles |
+| `rivalries` | `id`, `challenger_id`, `opponent_id`, `status` (pending, active, done), `days` (3, 7 or 14), `starts_at`, `ends_at`, `challenger_points`, `opponent_points`, `winner_id` | Both parties; once accepted, friends of either party too when the two are friends | Challenger creates through `create_rivalry`; opponent accepts or declines through `respond_rivalry`; `settle_rivalries` closes it |
 | `capture_tokens` | `token` (primary key), `user_id`, `expires_at`, `used_at` | Nobody (function only) | Edge Function only |
 | `strikes` | `id`, `user_id`, `visit_id`, `reason`, `created_at` | Nobody (admin only) | Edge Function only |
-| `reports` | `id`, `reporter_id`, `target_user_id`, `visit_id`, `reason`, `created_at` | Nobody (admin only) | Any signed-in user |
+| `reports` | `id`, `reporter_id`, `target_user_id`, `visit_id`, `feed_post_id`, `reason`, `created_at` | Nobody (admin only) | Any signed-in user |
 
-**View:** `leaderboard_points`: total points for the viewer's accepted friends plus themselves, highest first.
+**Friends board:** a security-definer function `friends_leaderboard(period)` returns the caller and their accepted friends with points for the period, rank and rank movement, highest first.
 
-**Everyone board:** a security-definer Postgres function `everyone_leaderboard(period)` returns the top 100 and the caller's own row, with only public-card fields (`username`, `avatar_color`, title, rank, rank movement, points, `streak_days`). It skips users with `show_on_everyone = false`, scoring turned off, or a block with the caller. It is the only way anyone reads another non-friend's profile data. Cache or precompute it if it gets slow.
+**Everyone board:** a security-definer Postgres function `everyone_leaderboard(period)` returns the top 100 and the caller's own row, with only public-card fields (`username`, `avatar_tone`, title, rank, rank movement, points, `streak_days`). It skips users with `show_on_everyone = false`, scoring turned off, or a block with the caller. Together with `public_cards(ids)` (people with a request or rivalry with the caller, or shown on Everyone) and `search_users(query)` (prefix search over Everyone; people who opted out are found only by exact username, as from an invite link), it is the only way anyone reads a non-friend's profile data. Cache or precompute it if it gets slow.
 
-**Edge Functions:** `submit-receipt`, `issue-capture-token`, `review-visit`, `respond-friend-request`, `create-rivalry`, `settle-rivalries`, `cleanup-photos`, `validate-profile`, `delete-account`.
+**Edge Functions:** `submit-receipt`, `issue-capture-token`, `review-visit`, `cleanup-photos`, `validate-profile`, `delete-account`.
 
-**Scheduled jobs:** `cleanup-photos` hourly; `settle-rivalries` daily at 12:05 AM US Central.
+**Postgres functions (RPC, security definer, keyed to the caller):** `get_my_profile`, `username_available`, `public_cards`, `search_users`, `friend_requests`, `blocked_users`, `send_friend_request` (accepts instead if the other person already asked), `respond_friend_request`, `remove_friend`, `block_user` (also ends live rivalries between the two), `unblock_user`, `set_title`, `profile_stats`, `friends_leaderboard`, `everyone_leaderboard`, `create_rivalry`, `respond_rivalry`. Server-only: `settle_rivalries`. Live rivalry scores update by trigger whenever a visit changes.
+
+**Scheduled jobs:** `cleanup-photos` hourly; `settle_rivalries` hourly at :05 (pg_cron). Rivalries end the hour they were accepted plus their length; the Power Day is still the US Central day after `ends_at`.
 
 ## Safety, privacy and store requirements
 
