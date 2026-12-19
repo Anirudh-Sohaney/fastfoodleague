@@ -12,7 +12,12 @@ const NETWORK = 'Can’t reach the server. Check your connection and try again.'
 
 function authMessage(e: unknown, fallback: string): string {
   if (!isAuthApiError(e)) return NETWORK;
-  if (e.status === 429 || e.code === 'over_email_send_rate_limit' || e.code === 'over_request_rate_limit') {
+  // The project-wide email cap (a few an hour on Supabase's built-in mailer) is different from
+  // the once-a-minute limit per address, so say which one it is.
+  if (e.code === 'over_email_send_rate_limit') {
+    return 'We’ve hit our email limit for now. Try again in an hour.';
+  }
+  if (e.status === 429 || e.code === 'over_request_rate_limit') {
     return 'Too many tries. Wait a minute, then try again.';
   }
   return fallback;
