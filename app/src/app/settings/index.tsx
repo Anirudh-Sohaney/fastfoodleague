@@ -71,12 +71,12 @@ export default function Settings() {
         {store.reminder.enabled ? (
           <Row icon={Clock} label="Time" onPress={() => setTimeSheet(true)}>
             <Text style={[type.bodySmall, styles.value]}>{clock(store.reminder.hour, store.reminder.minute)}</Text>
-            <ChevronRight size={20} color={colors.textMuted} />
+            <Chevron />
           </Row>
         ) : null}
         {store.reminder.enabled && permission === 'denied' ? (
           <Row icon={BellOff} label="Allow notifications" onPress={() => Linking.openSettings()}>
-            <ChevronRight size={20} color={colors.textMuted} />
+            <Chevron />
           </Row>
         ) : null}
       </Group>
@@ -110,17 +110,17 @@ export default function Settings() {
         </Row>
         <Row icon={Ban} label="Blocked users" onPress={() => router.push('/settings/blocked')}>
           {store.blocked.length ? <Text style={[type.bodySmall, styles.value]}>{store.blocked.length}</Text> : null}
-          <ChevronRight size={20} color={colors.textMuted} />
+          <Chevron />
         </Row>
         <Row
           icon={ShieldCheck}
           label="Privacy policy"
           onPress={() => Linking.openURL(PRIVACY_URL)}
         >
-          <ChevronRight size={20} color={colors.textMuted} />
+          <Chevron />
         </Row>
         <Row icon={FileText} label="Terms" onPress={() => Linking.openURL(TERMS_URL)}>
-          <ChevronRight size={20} color={colors.textMuted} />
+          <Chevron />
         </Row>
       </Group>
 
@@ -237,21 +237,30 @@ function Row({
   );
 }
 
+/** Lucide's chevron has ~7 px of empty space on its right; pull it out so its tip lines up with the toggles' right edge. */
+function Chevron() {
+  return <ChevronRight size={20} color={colors.textMuted} style={{ marginRight: -7 }} />;
+}
+
 function Toggle({ value, onChange, label }: { value: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
-    <Switch
-      value={value}
-      onValueChange={(v) => {
-        haptic.select();
-        onChange(v);
-      }}
-      accessibilityLabel={label}
-      trackColor={{ true: colors.text, false: colors.divider }}
-      thumbColor={colors.surface}
-      ios_backgroundColor={colors.divider}
-      // react-native-web only; native uses thumbColor.
-      {...({ activeThumbColor: colors.surface } as object)}
-    />
+    // iOS 26 draws a bare Switch at the top of the row instead of centering it; a plain
+    // wrapper view puts it back in line with the label.
+    <View>
+      <Switch
+        value={value}
+        onValueChange={(v) => {
+          haptic.select();
+          onChange(v);
+        }}
+        accessibilityLabel={label}
+        trackColor={{ true: colors.text, false: colors.divider }}
+        thumbColor={colors.surface}
+        ios_backgroundColor={colors.divider}
+        // react-native-web only; native uses thumbColor.
+        {...({ activeThumbColor: colors.surface } as object)}
+      />
+    </View>
   );
 }
 
