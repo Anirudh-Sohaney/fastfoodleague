@@ -352,6 +352,24 @@ These are launch blockers: the App Store and Google Play reject social apps with
 - **Username and name filtering:** reuse the waitlist filter (normalize look-alike characters, collapse repeats, block slurs and joke names, check email domains). Run it on the server in a `validate-profile` check, not just in the app.
 - **Notifications:** ask permission after the first logged receipt, not on first launch.
 
+## Remaining work
+
+Status as of December 19, 2026. Update this list as items finish; the Build order below keeps the acceptance checks.
+
+**Done so far:** app screens and design, Supabase schema with RLS and the friends, leaderboard and rivalry functions (including one rivalry at a time and forfeit), email-code sign-in with the birth-year gate and server username filter, Resend email from `mail.fastfoodleague.live`, account deletion, report and block, daily reminder, privacy policy and terms on fastfoodleague.live.
+
+**Next, in order:**
+
+1. **EAS development build.** Set up EAS (`eas.json`, Expo account, Apple Developer Program) and build a dev client. Then add Sign in with Apple and Google (needs the dev build plus keys in the Supabase dashboard).
+2. **Connect Supabase to the app.** Friends, feed (with Realtime), leaderboards and rivalries still run on sample data; switch them to the existing RPCs and tables. Add the testing accounts to `private.test_accounts`.
+3. **Badge rules.** Award logic on the server and the title picker.
+4. **Receipt scanning pipeline.** ML Kit on the phone, chain parsers, image compression and upload, and `submit-receipt` with every Fake receipt defense check and points, including Power Day multipliers. Includes the hourly photo cleanup job. Decide first whether the phone runs ML Kit or only the server reads the receipt.
+
+**Before launch:**
+
+5. **Push notifications** for friend logs and rivalries (push tokens, sending from the server, saving the Settings toggles).
+6. **Launch prep.** Sentry, invite links (`fastfoodleague.live/i/<username>`), update the outdated Expo packages `expo-doctor` reports, then the TestFlight build, store listings, age rating and screenshots.
+
 ## Build order and acceptance criteria
 
 Build in this order; each step is done when its check passes on a real iPhone and a real Android phone.
