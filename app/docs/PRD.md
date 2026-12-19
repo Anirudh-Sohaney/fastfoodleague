@@ -139,7 +139,7 @@ The app has four tab screens plus the Log camera modal.
 | Feed (home) | `/(tabs)/feed` | Title, a dark rivalry strip (you vs rival, split progress bar, days left), then one large outlined card per post, newest first. Each card: who did it on top ("Jake hit"), the headline (the chain, the badge name, or "Beat Sam 64–41"), a detail line for badges and rivalry results, then "15h ago · 2:13 AM" and the points chip for logged visits. A big rounded-square avatar sits on the right; rivalry results show the winner's and loser's avatars overlapping. | Notifications bell; tap the rivalry strip to open Rivals; tap a card to open that friend's profile; long-press a card for Report and Block |
 | Board | `/(tabs)/board` | A Friends / Everyone switch at the top, then one outlined card with "This week" and "All time" chips and the ranked list. **Friends** (Hall of Shame): each row has avatar, "1. Jake" (rank 1 in red), points and visits for the period; a "Find your friends" search pill ends the card. **Everyone**: the top 100 by points, each row avatar, "1. @jakeyb", title and points (nothing else). On both, the user's own row is highlighted, and when it's off screen a floating copy pins just above the tab bar ("#1,284 · 12 pts behind #1,283"). The board opens on Friends when the user has friends, otherwise on Everyone. | Switch board and period; Friends: tap a person to open their profile; Everyone: tap for the public card, long-press for Report and Block |
 | Log | `/log` (full-screen modal) | Camera view on a dark background, receipt guide frame with corner marks, hint text, shutter. After capture: a cream bottom sheet with the parsed receipt in Courier Prime and the points it earns, Rescan and Log it | Close, flash, shutter, Rescan, Log it |
-| Rivals | `/(tabs)/rivals` | Active rivalry card (avatars, VS, points so far, split bar, who leads and by how much, a line like "One $16 order flips it", the Power Day stakes), incoming challenges with Accept and Not now, past rivalries with Won and Lost tags | New rivalry (pick friend, pick length, see the stakes) |
+| Rivals | `/(tabs)/rivals` | Active rivalry card (avatars, VS, points so far, split bar, who leads and by how much, a line like "One $16 order flips it", the Power Day stakes), incoming challenges with Accept and Not now, past rivalries with Won and Lost tags | New rivalry (pick a rival from Friends or Everyone, pick length, see the stakes) |
 | You | `/(tabs)/you` | Profile card (avatar, name, username, chosen title), stats (total points, friends rank, Everyone rank, visits, total spent, top chain), badge grid with progress on locked badges | Settings: reminder time, notifications, show me on the Everyone leaderboard, privacy policy, blocked users, delete account |
 
 Other screens:
@@ -194,7 +194,7 @@ Two boards. Friends is where people know each other; Everyone is there so nobody
 - Each row is a **public card** and nothing more: avatar color and initial, username, chosen title, rank, points and streak. Never first name, birth year, visits, chains, times, totals spent, or any feed activity. Tapping a row opens the same public card larger; there is no full profile for non-friends.
 - Long-press a row for Report and Block. Blocked users are hidden from each other on Everyone too.
 - A Settings switch, "Show me on the Everyone leaderboard", is on by default. Turning it off removes the user from the Everyone board for all other users (they still see their own rank). Their friends board is unaffected.
-- Rivalries stay friends-only, and there is no messaging. Friend requests still go through username search and invite links.
+- Anyone on Everyone can be challenged to a rivalry (see Rivalries). There is no messaging. Friend requests still go through username search and invite links.
 - Usernames are public here, so the server-side username filter (`validate-profile`) is a launch blocker for Everyone.
 
 ### Streaks
@@ -214,7 +214,12 @@ Two boards. Friends is where people know each other; Everyone is there so nobody
 
 ### Rivalries (1v1)
 
-- A user challenges a friend and picks the length: 3 days, 1 week or 2 weeks. The friend must accept, and the clock starts on accept.
+- A user challenges a friend or any player on Everyone and picks the length: 3 days, 1 week or 2 weeks. The other player must accept, and the clock starts on accept.
+- **Picking a rival:** the first step has a Friends / Everyone switch (Friends first when the user has friends). Everyone has username search, a "Close to your level" list (the players nearest the user's points), and a "Random rival" button that picks one of the 20 nearest. Friends, the user, blocked players and anyone already in a live rivalry with the user are left out.
+- **Rivals who aren't friends** see only each other's public card (see Leaderboards): username, avatar color and initial, title, points, streak, plus their rivalry record on the stakes screen. They are shown as "@username" everywhere (challenge cards, the rivalry card, the feed strip, notifications) and never by first name. Tapping them opens nothing; there is no full profile.
+  - Only players shown on Everyone can challenge or be challenged by non-friends. Turning off "Show me on the Everyone leaderboard" turns this off both ways; friends can still challenge each other.
+  - A user can have at most 3 open (pending) challenges out to non-friends at once, so nobody spams strangers. `create-rivalry` enforces this, the visibility rule and blocks.
+  - Rivalry results between non-friends don't post to the feed. Everything else (scoring, Power Day, one live rivalry per pair) works the same.
 - Whoever earns more points during the rivalry wins. A tie has no winner.
 - **Stakes: the Power Day.** The day after a rivalry ends (US Central calendar day):
   - The winner's counted visits earn **1.5x** points.
@@ -226,7 +231,7 @@ Two boards. Friends is where people know each other; Everyone is there so nobody
 - If one user has more than one rivalry end on the same day, multipliers don't stack: any win gives 1.5x for that day; otherwise any loss gives 0.9x.
 - Power Day points count everywhere points count: the leaderboard, badges and any other active rivalry.
 - No joke titles or other stakes for now.
-- One active rivalry per pair of friends at a time.
+- One active rivalry per pair of players at a time.
 
 ### Daily reminder
 
@@ -304,7 +309,7 @@ Ten table groups cover the MVP; every table has row-level security, and only Edg
 | `receipt_fingerprints` | `hash` (primary key, unique), `visit_id`, `created_at` | Nobody (function only) | Edge Function only |
 | `feed_posts` | `id`, `visit_id`, `user_id`, `kind` (logged, badge, rivalry_result), `created_at` | Friends of `user_id` | Edge Function only |
 | `badges` / `user_badges` | `badges`: `id`, `name`, `description`; `user_badges`: `user_id`, `badge_id`, `earned_at`, `expires_at` | Friends | Edge Function only |
-| `rivalries` | `id`, `challenger_id`, `opponent_id`, `status` (pending, active, done), `days` (3, 7 or 14), `starts_at`, `ends_at`, `challenger_points`, `opponent_points`, `winner_id` | Both parties and friends | Challenger creates; opponent accepts; function settles |
+| `rivalries` | `id`, `challenger_id`, `opponent_id`, `status` (pending, active, done), `days` (3, 7 or 14), `starts_at`, `ends_at`, `challenger_points`, `opponent_points`, `winner_id` | Both parties; their friends too when the two are friends | Challenger creates through `create-rivalry`; opponent accepts; function settles |
 | `capture_tokens` | `token` (primary key), `user_id`, `expires_at`, `used_at` | Nobody (function only) | Edge Function only |
 | `strikes` | `id`, `user_id`, `visit_id`, `reason`, `created_at` | Nobody (admin only) | Edge Function only |
 | `reports` | `id`, `reporter_id`, `target_user_id`, `visit_id`, `reason`, `created_at` | Nobody (admin only) | Any signed-in user |
