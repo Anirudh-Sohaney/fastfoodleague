@@ -144,7 +144,7 @@ The app has four tab screens plus the Log camera modal.
 
 Other screens:
 
-- **Sign-up / sign-in** (`/(auth)/welcome`): mustard background, a two-option switch (Sign in / Sign up) whose red pill slides between them, the logo, name and email fields, then Google and Apple buttons. Age gate and username setup follow.
+- **Sign-up / sign-in** (`/(auth)/welcome`): mustard background, a two-option switch (Sign in / Sign up) whose red pill slides between them, the logo, name and email fields, then Google and Apple buttons. Email sign-up goes through the email code, the birth-year gate, then username. Google and Apple ask only what those apps always ask (Google's account picker, Apple's Apple ID sheet): no email code and no birth year; a new account then picks a username (first name comes from the account), and an existing account goes straight in.
 - **First-run invite** (`/invite`): the first screen of a brand-new account, before the tabs. Title "Bring your crew", a line explaining that the Hall of Shame is just you and your friends and that until they join you're ranked against everyone on the app, then the same invite link (Share, Copy) and username search as Add friends. No back button. The footer says "Skip for now" until the user shares or copies their link or sends a request, then "Done". Either goes to the Feed. Returning sign-ins skip it.
 - **Friend profile** (`/friend/[id]`): avatar, title, name; a stat strip (points, rank, record against you, run count and top chain); two tiles for total spent and spent per run; the live head-to-head if you're rivals. Challenge button, and a menu for Report and Block.
 - **New rivalry** (`/rivalry/new`, modal), three steps:
@@ -327,7 +327,7 @@ Ten table groups cover the MVP; every table has row-level security, and only Edg
 
 These are launch blockers: the App Store and Google Play reject social apps without them.
 
-- **Age gate:** ask birth year at sign-up; block under 13. Store only the year.
+- **Age gate:** email sign-ups enter a birth year; block under 13. Store only the year (`birth_year` stays null for Apple and Google sign-ups). Apple and Google sign-ups get no age question, by product decision. Known gap: a parent-managed child Apple ID or Google Family Link account can still get in. Mitigations: rate the app 13+ in App Store Connect and the Play Console so parental controls block it, and consider Apple's Declared Age Range and Google Play's Age Signals APIs (check their current availability and the state laws they cover) before launch.
 - **Friends-only visibility:** visits, feed posts and profiles are visible only to accepted friends. The one exception is the Everyone leaderboard, which shows strangers only the public card (avatar, username, title, rank, points), never anything that could locate or identify a user, such as a first name, chain, time or school. Users can opt out of Everyone in Settings.
 - **Report and block:** every feed post and profile has a menu with Report and Block. Blocking removes the friendship and hides both users from each other everywhere.
 - **Account deletion in the app:** Settings → Delete account calls `delete-account`, which removes the auth user, profile, visits, photos and friendships.
@@ -343,7 +343,7 @@ Build in this order; each step is done when its check passes on a real iPhone an
 
 1. **Project setup.** Expo + TypeScript + Expo Router, EAS development build, Supabase client, design tokens file, tab bar shell with placeholder screens.
    - Done when: the app installs from a dev build and all five tabs open.
-2. **Auth and profiles.** Sign up with email code, Apple and Google; birth year gate; username with server-side filtering.
+2. **Auth and profiles.** Sign up with email code, Apple and Google; birth year gate for email sign-ups only; username with server-side filtering.
    - Done when: an under-13 birth year is blocked, a slur username is rejected by the server, and a valid user lands on the Feed.
 3. **Friends.** Search by username, invite link, requests, accept, remove, block.
    - Done when: two test accounts can become friends and see each other; blocking hides both ways.
