@@ -160,7 +160,8 @@ function useSlideUp() {
   return y;
 }
 
-function useCountUp(target: number) {
+/** Keep frame-by-frame number updates inside the text, away from the receipt and actions. */
+function ReceiptPoints({ target }: { target: number }) {
   const v = useState(() => new Animated.Value(0))[0];
   const [n, setN] = useState(0);
   useEffect(() => {
@@ -168,7 +169,7 @@ function useCountUp(target: number) {
     Animated.timing(v, { toValue: target, duration: 500, delay: 200, useNativeDriver: false }).start();
     return () => v.removeListener(id);
   }, [target, v]);
-  return n;
+  return <Text style={styles.pointsValue}>+{n} pts</Text>;
 }
 
 function ConfirmSheet({
@@ -186,7 +187,6 @@ function ConfirmSheet({
 }) {
   const store = useGameplayStore();
   const y = useSlideUp();
-  const shown = useCountUp(quote.points);
 
   const passLine = useMemo(() => {
     if (quote.points === 0) return null;
@@ -216,7 +216,7 @@ function ConfirmSheet({
       <ReceiptCard receipt={receipt} />
 
       <View style={styles.points} accessible accessibilityLabel={`Plus ${quote.points} points. ${breakdown}`}>
-        <Text style={styles.pointsValue}>+{shown} pts</Text>
+        <ReceiptPoints target={quote.points} />
         <Text style={styles.pointsWhy}>{breakdown}</Text>
         {passLine ? (
           <View style={styles.passRow}>

@@ -119,9 +119,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [pushPrefs, setPushPrefs] = useState({ friendLogs: true, rivalries: true });
   const [showOnEveryone, setShowOnEveryone] = useState(true);
 
+  const profileIds = useMemo(() => new Set(profiles.map((p) => p.id)), [profiles]);
   const all = useMemo(
-    () => [...profiles, ...[...seedProfiles, ...seedStrangers].filter((p) => !profiles.some((q) => q.id === p.id)), ...seedEveryone],
-    [profiles],
+    () => [...profiles, ...[...seedProfiles, ...seedStrangers].filter((p) => !profileIds.has(p.id)), ...seedEveryone],
+    [profiles, profileIds],
   );
   const profile = useCallback((id: string) => all.find((p) => p.id === id), [all]);
 
@@ -141,9 +142,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // Anyone findable by username who isn't a friend yet (for a new account, that includes the seed friends).
   const strangers = useMemo(
     () => [...seedProfiles, ...seedStrangers].filter(
-      (p) => p.id !== ME_ID && !profiles.some((q) => q.id === p.id) && !blockedIds.includes(p.id) && !addedIds.includes(p.id),
+      (p) => p.id !== ME_ID && !profileIds.has(p.id) && !blockedIds.includes(p.id) && !addedIds.includes(p.id),
     ),
-    [profiles, blockedIds, addedIds],
+    [profileIds, blockedIds, addedIds],
   );
   const visibleFeed = useMemo(() => feed.filter((p) => p.kind === 'rivalry_result'
     ? !blockedIds.includes(p.winnerId) && !blockedIds.includes(p.loserId)
@@ -155,11 +156,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     () => [
       // Players who aren't your friends (seed friends count here for a new account), then friends and you.
       ...[...seedEveryone, ...seedProfiles].filter(
-        (p) => p.id !== ME_ID && !blockedIds.includes(p.id) && !profiles.some((q) => q.id === p.id),
+        (p) => p.id !== ME_ID && !blockedIds.includes(p.id) && !profileIds.has(p.id),
       ),
       ...visibleProfiles,
     ],
-    [blockedIds, profiles, visibleProfiles],
+    [blockedIds, profileIds, visibleProfiles],
   );
   const nameOf = useCallback(
     (p: Profile) => (p.id === ME_ID || friends.some((f) => f.id === p.id) ? p.firstName : `@${p.username}`),

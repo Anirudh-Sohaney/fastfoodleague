@@ -76,21 +76,21 @@ export function StreakAvatar({
     <View style={{ width: outer, height: outer }} accessible accessibilityLabel={`${name}, on a ${streak}-day streak`}>
       {animate ? <Glow size={outer} /> : null}
       <View style={[styles.ringClip, { width: outer, height: outer, borderRadius: outer / 2 }]}>
-        <Flames size={outer} animate={animate} />
+        {animate ? <SpinningFlames size={outer} /> : <Flames size={outer} />}
         <Avatar name={name} tone={tone} size={size} />
       </View>
     </View>
   );
 }
 
-function useFireLoop(animate: boolean) {
+function useFireLoop() {
   const reduce = useReducedMotion();
   const focused = useIsFocused();
-  return animate && !reduce && focused;
+  return !reduce && focused;
 }
 
-function Flames({ size, animate }: { size: number; animate: boolean }) {
-  const on = useFireLoop(animate);
+function SpinningFlames({ size }: { size: number }) {
+  const on = useFireLoop();
   const spin = useSharedValue(0);
   useEffect(() => {
     if (!on) return;
@@ -98,6 +98,11 @@ function Flames({ size, animate }: { size: number; animate: boolean }) {
     return () => cancelAnimation(spin);
   }, [on, spin]);
   const style = useAnimatedStyle(() => ({ transform: [{ rotate: `${spin.value * 360}deg` }] }));
+  return <Flames size={size} style={style} />;
+}
+
+/** Still list rings need no shared value, mapper or navigation focus subscription. */
+function Flames({ size, style }: { size: number; style?: ReturnType<typeof useAnimatedStyle> }) {
   // A square larger than the ring's diagonal, so the corners never show while it spins.
   const span = Math.ceil(size * 1.45);
   return (
@@ -109,7 +114,7 @@ function Flames({ size, animate }: { size: number; animate: boolean }) {
 
 /** Soft orange halo that breathes behind the ring. */
 function Glow({ size }: { size: number }) {
-  const on = useFireLoop(true);
+  const on = useFireLoop();
   const pulse = useSharedValue(0);
   useEffect(() => {
     if (!on) {
@@ -133,6 +138,6 @@ const styles = StyleSheet.create({
   badgeText: { fontFamily: fonts.medium, fontSize: 14, lineHeight: 18, color: colors.text, fontVariant: ['tabular-nums'] },
   badgeTextLarge: { fontSize: 15, lineHeight: 20 },
   ringClip: { overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
-  flames: { position: 'absolute' },
+  flames: { position: 'absolute', transform: [{ rotate: '0deg' }] },
   glow: { position: 'absolute', backgroundColor: colors.fireOrange },
 });
