@@ -22,6 +22,8 @@ Fast Food League is a social iPhone and Android app where friends log their fast
 - Two leaderboards, both ranked by points: the friends Hall of Shame, and an Everyone board with every user on the app (public card only; see Leaderboards)
 - The feed: shows where and when friends logged a purchase
 - Badges and titles
+- Streaks: days in a row with a counted visit, shown with a flame, and a fire ring on the avatar for long streaks
+- A first-run invite screen, so new users bring friends before they see the feed
 - 1v1 rivalries
 - A daily reminder notification at a set time
 - Report, block and in-app account deletion
@@ -143,6 +145,7 @@ The app has four tab screens plus the Log camera modal.
 Other screens:
 
 - **Sign-up / sign-in** (`/(auth)/welcome`): mustard background, a two-option switch (Sign in / Sign up) whose red pill slides between them, the logo, name and email fields, then Google and Apple buttons. Age gate and username setup follow.
+- **First-run invite** (`/invite`): the first screen of a brand-new account, before the tabs. Title "Bring your crew", a line explaining that the Hall of Shame is just you and your friends and that until they join you're ranked against everyone on the app, then the same invite link (Share, Copy) and username search as Add friends. No back button. The footer says "Skip for now" until the user shares or copies their link or sends a request, then "Done". Either goes to the Feed. Returning sign-ins skip it.
 - **Friend profile** (`/friend/[id]`): avatar, title, name; a stat strip (points, rank, record against you, run count and top chain); two tiles for total spent and spent per run; the live head-to-head if you're rivals. Challenge button, and a menu for Report and Block.
 - **New rivalry** (`/rivalry/new`, modal), three steps:
   1. "Who's your rival?": pick a friend (skipped when started from their profile).
@@ -154,7 +157,7 @@ Other screens:
 - **Add friends**: search plus an invite-link share sheet.
 - **Notifications** and **Settings**: follow the same system.
 
-Empty states: Feed with no friends shows an invite card and the user's Everyone rank; the Friends board with only the user shows "A league of one." with Invite friends and a link to Everyone; Rivals with none shows a "Start your first rivalry" card.
+Empty states: Feed with no friends shows "Nobody's eaten. Suspicious." with Invite friends, plus "See who's on the app", which opens the Board (strangers never appear in the feed; they're on the Everyone board). The Friends board with only the user says "A league of one. Invite people." with Invite people, or, once the user has shared their link or sent a request, "Invites sent. Now we wait." with Invite more people; both add "See where you rank on Everyone". Rivals with none shows a "Start your first rivalry" card.
 
 ## Features and game rules
 
@@ -188,11 +191,19 @@ Two boards. Friends is where people know each other; Everyone is there so nobody
 **Everyone:** every user on the app who hasn't opted out. It's one board with all users, not split by place.
 
 - Shows the top 100, plus the user's own rank and row wherever they are (for example "#1,284").
-- Each row is a **public card** and nothing more: avatar color and initial, username, chosen title, rank and points. Never first name, birth year, visits, chains, times, totals spent, or any feed activity. Tapping a row opens the same public card larger; there is no full profile for non-friends.
+- Each row is a **public card** and nothing more: avatar color and initial, username, chosen title, rank, points and streak. Never first name, birth year, visits, chains, times, totals spent, or any feed activity. Tapping a row opens the same public card larger; there is no full profile for non-friends.
 - Long-press a row for Report and Block. Blocked users are hidden from each other on Everyone too.
 - A Settings switch, "Show me on the Everyone leaderboard", is on by default. Turning it off removes the user from the Everyone board for all other users (they still see their own rank). Their friends board is unaffected.
 - Rivalries stay friends-only, and there is no messaging. Friend requests still go through username search and invite links.
 - Usernames are public here, so the server-side username filter (`validate-profile`) is a launch blocker for Everyone.
+
+### Streaks
+
+- A streak is the number of days in a row (US Central calendar days) with at least one counted visit, ending today or yesterday. It breaks after a full day with no counted visit. Held visits don't count until a review releases them; removed visits never do.
+- The server computes it (in `submit-receipt`, `review-visit` and the daily job) and stores it on the profile. The app only displays it.
+- From 2 days: a Lucide flame and the day count next to the person's name on both boards, and "N-day streak" under the name on profiles and the Everyone public card.
+- From 7 days: a fire ring around the avatar (fire gradient). On profiles and the public card it slowly spins with a soft pulsing glow; in lists it stays still so long boards stay smooth. Loops pause off screen; Reduce Motion shows the still ring.
+- Streaks don't change points. Thresholds live in one config value each so they're easy to tune.
 
 ### The feed
 
@@ -287,7 +298,7 @@ Ten table groups cover the MVP; every table has row-level security, and only Edg
 
 | Table | Key columns | Who can read | Who can write |
 | --- | --- | --- | --- |
-| `profiles` | `id` (= auth user id), `username` (unique), `first_name`, `avatar_color`, `title_badge_id`, `birth_year`, `reminder_time`, `show_on_everyone` (default true), `total_points`, `created_at` | Self and accepted friends (everyone else only through the Everyone function's public-card fields) | Self (except `title_badge_id` and `total_points`, set via function) |
+| `profiles` | `id` (= auth user id), `username` (unique), `first_name`, `avatar_color`, `title_badge_id`, `birth_year`, `reminder_time`, `show_on_everyone` (default true), `total_points`, `streak_days`, `last_visit_day`, `created_at` | Self and accepted friends (everyone else only through the Everyone function's public-card fields) | Self (except `title_badge_id` and `total_points`, set via function) |
 | `friendships` | `id`, `requester_id`, `addressee_id`, `status` (pending, accepted, blocked), `created_at` | Both parties | Requester creates; addressee accepts; either removes |
 | `visits` | `id`, `user_id`, `chain`, `store_number`, `total_cents`, `purchased_at`, `points`, `photo_path` (null after 24 h, or 7 days if held), `photo_phash`, `check_failures` (text array), `status` (counted, held, removed) | Self and friends (`total_cents` self only; `photo_phash` and `check_failures` nobody, function only) | Edge Function only |
 | `receipt_fingerprints` | `hash` (primary key, unique), `visit_id`, `created_at` | Nobody (function only) | Edge Function only |
@@ -300,7 +311,7 @@ Ten table groups cover the MVP; every table has row-level security, and only Edg
 
 **View:** `leaderboard_points`: total points for the viewer's accepted friends plus themselves, highest first.
 
-**Everyone board:** a security-definer Postgres function `everyone_leaderboard(period)` returns the top 100 and the caller's own row, with only public-card fields (`username`, `avatar_color`, title, rank, points). It skips users with `show_on_everyone = false`, scoring turned off, or a block with the caller. It is the only way anyone reads another non-friend's profile data. Cache or precompute it if it gets slow.
+**Everyone board:** a security-definer Postgres function `everyone_leaderboard(period)` returns the top 100 and the caller's own row, with only public-card fields (`username`, `avatar_color`, title, rank, points, `streak_days`). It skips users with `show_on_everyone = false`, scoring turned off, or a block with the caller. It is the only way anyone reads another non-friend's profile data. Cache or precompute it if it gets slow.
 
 **Edge Functions:** `submit-receipt`, `issue-capture-token`, `review-visit`, `respond-friend-request`, `create-rivalry`, `settle-rivalries`, `cleanup-photos`, `validate-profile`, `delete-account`.
 
