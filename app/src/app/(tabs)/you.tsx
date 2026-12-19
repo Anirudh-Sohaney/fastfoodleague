@@ -5,7 +5,8 @@ import { StyleSheet, Text, View } from 'react-native';
 import { BadgeGrid, ProfileHeader, StatStrip, badgeIcon } from '@/components/ProfileParts';
 import { Screen } from '@/components/Screen';
 import { Sheet } from '@/components/Sheet';
-import { Button, IconButton, Press, ScreenTitle, SectionLabel } from '@/components/ui';
+import { YouTitle } from '@/components/TabTitles';
+import { Button, IconButton, Press, SectionLabel } from '@/components/ui';
 import { byPoints, everyoneLeaderboard } from '@/data/mockServer';
 import { ME_ID, useGameplayStore } from '@/data/store';
 import { commas, money } from '@/lib/format';
@@ -28,9 +29,7 @@ export default function You() {
 
   return (
     <Screen>
-      <ScreenTitle right={<IconButton icon={Settings} label="Settings" onPress={() => router.push('/settings')} />}>
-        You
-      </ScreenTitle>
+      <YouTitle right={<IconButton icon={Settings} label="Settings" onPress={() => router.push('/settings')} />} />
 
       <ProfileHeader profile={me} onTitlePress={earned.length > 0 ? () => setPicking(true) : undefined} />
 
