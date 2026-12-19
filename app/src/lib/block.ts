@@ -1,4 +1,5 @@
 import type { FeedPost } from '@/data/types';
+import { chainKey, chainName } from '@/lib/chains';
 
 type Visit = Extract<FeedPost, { kind: 'logged' }>;
 export type Stop = { chain: string; visits: Visit[] };
@@ -73,10 +74,10 @@ export function neighborhood(count: number, seed: string) {
 // allocate lots by first discovery, then fill them with unexpired visits.
 export function groupStops(posts: FeedPost[], saved: string[], now: number): Stop[] {
   const groups = new Map<string, Stop>();
+  // Spellings of one restaurant share a key, so they always share one shop.
   function discover(name: string) {
-    const chain = name.trim();
-    const key = chain.toLowerCase();
-    if (chain && !groups.has(key)) groups.set(key, { chain, visits: [] });
+    const key = chainKey(name);
+    if (key && !groups.has(key)) groups.set(key, { chain: chainName(name), visits: [] });
   }
   saved.forEach(discover);
   for (let i = posts.length - 1; i >= 0; i--) {
@@ -84,7 +85,7 @@ export function groupStops(posts: FeedPost[], saved: string[], now: number): Sto
     if (post.kind === 'logged') discover(post.chain);
   }
   for (const post of recent(posts, now)) {
-    if (post.kind === 'logged') groups.get(post.chain.trim().toLowerCase())?.visits.push(post);
+    if (post.kind === 'logged') groups.get(chainKey(post.chain))?.visits.push(post);
   }
   return [...groups.values()];
 }

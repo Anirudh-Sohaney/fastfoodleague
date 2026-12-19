@@ -7,6 +7,7 @@ import { BlockCamera } from '@/components/BlockCamera';
 import { Press } from '@/components/ui';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { neighborhood, type Stop } from '@/lib/block';
+import { chainKey } from '@/lib/chains';
 import { colors, outline, radius } from '@/theme/tokens';
 
 const shops = [
@@ -86,7 +87,8 @@ export const BlockMap = memo(function BlockMap(props: MapProps) {
   const move = focused && !reduced;
   const drive = useLoop(14500, move);
   const bounce = useLoop(3200, move);
-  const seed = stops[0]?.chain ?? '';
+  // The first shop's identity seeds the layout, so a respelling never reshuffles the town.
+  const seed = stops[0] ? chainKey(stops[0].chain) : '';
   const town = useMemo(() => neighborhood(stops.length, seed), [stops.length, seed]);
   const { lots, left, top, right, bottom } = town;
   const pieces = useMemo(() => sceneryProps(town), [town]);

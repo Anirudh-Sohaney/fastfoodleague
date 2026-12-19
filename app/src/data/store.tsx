@@ -2,6 +2,7 @@ import type { Session as AuthSession } from '@supabase/supabase-js';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useExpiryClock } from '@/hooks/useExpiryClock';
 import { groupStops, readNeighborhood, recent, visiblePosts, type Stop } from '@/lib/block';
+import { chainName } from '@/lib/chains';
 import * as auth from '@/lib/auth';
 import { supabase, supabaseConfigured } from '@/lib/supabase';
 import {
@@ -163,7 +164,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const stops = useMemo(() => groupStops(history, neighborhood.names, now), [history, neighborhood.names, now]);
   // Append only when a new restaurant arrives. Expiry and membership changes
   // can remove visits but never reassign a lot or keep a visitor's identity.
-  if (signedIn && stops.length > neighborhood.names.length) {
+  if (signedIn && stops.some((stop, i) => neighborhood.names[i] !== stop.chain)) {
     setNeighborhood({ key: neighborhood.key, names: stops.map(stop => stop.chain) });
   }
   useEffect(() => {
@@ -266,7 +267,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     logReceipt: (r, q) => {
       const now = new Date().toISOString();
       setFeed((f) => [
-        { id: `p_${Date.now()}`, kind: 'logged', userId: ME_ID, chain: r.chain, points: q.points, createdAt: now },
+        { id: `p_${Date.now()}`, kind: 'logged', userId: ME_ID, chain: chainName(r.chain), points: q.points, createdAt: now },
         ...f,
       ]);
       setProfiles((ps) =>

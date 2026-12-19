@@ -13,6 +13,7 @@ import { POWER_DAY } from '@/data/rules';
 import { ME_ID, useGameplayStore, useStore } from '@/data/store';
 import type { FeedPost } from '@/data/types';
 import { dayLabel, time } from '@/lib/format';
+import { chainKey, chainName } from '@/lib/chains';
 import { haptic } from '@/lib/haptics';
 import { blockColors, colors, fonts, outline, radius, space, type } from '@/theme/tokens';
 
@@ -42,7 +43,7 @@ export default function Feed() {
   const selected = Math.max(
     0,
     stops.findIndex((stop) =>
-      selection ? stop.chain === selection : stop.chain.toLowerCase() === latest?.chain.trim().toLowerCase(),
+      selection ? stop.chain === selection : latest !== undefined && chainKey(stop.chain) === chainKey(latest.chain),
     ),
   );
   // UI floats over the full-screen map. The camera centers shops between the toolbar and the card.
@@ -255,7 +256,7 @@ const PostRow = memo(function PostRow({
   const name = id === ME_ID ? 'You' : author.firstName;
   let headline = name;
   let detail: string | undefined;
-  if (post.kind === 'logged' && activity) headline += ' · ' + post.chain;
+  if (post.kind === 'logged' && activity) headline += ' · ' + chainName(post.chain);
   if (post.kind === 'badge') {
     headline += ' earned ' + post.badgeName;
     detail = 'For ' + post.reason;

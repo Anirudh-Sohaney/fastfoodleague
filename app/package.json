@@ -10,7 +10,8 @@
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
     "lint": "expo lint",
-    "db:types": "npx supabase gen types typescript --linked --schema public > src/lib/database.types.ts && npx oxfmt src/lib/database.types.ts"
+    "db:types": "npx supabase gen types typescript --linked --schema public > src/lib/database.types.ts && npx oxfmt src/lib/database.types.ts",
+    "test": "node --import ./tests/resolve.mjs --test tests/*.test.mjs"
   },
   "dependencies": {
     "@expo-google-fonts/courier-prime": "^0.4.1",
