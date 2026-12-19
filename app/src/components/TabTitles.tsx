@@ -1,5 +1,5 @@
 import type { ComponentProps, ReactNode } from 'react';
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { StyleSheet, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native';
 import Animated, {
   Easing,
@@ -11,13 +11,12 @@ import Animated, {
   withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
-import Svg, { Ellipse, G, Path, Rect } from 'react-native-svg';
-import { space } from '@/theme/tokens';
+import Svg, { Circle, G, Path, Rect } from 'react-native-svg';
+import { blockColors, space } from '@/theme/tokens';
+import { SplashRevealContext } from './SplashReveal';
 import { TitleWord, useIntroOnce, useIntroPending } from './TitleArt';
 
-// Animated "Feed" and "Rivals" titles, traced from the Feed-Rivals reference GIF.
-// All art coordinates are that GIF's pixels (it was drawn at 1.716 px per point), so
-// every number below can be checked against the frame it came from.
+// Rivals uses the original reference coordinates (1.716 pixels per point).
 const K = 1.716;
 const TITLE = { size: 32 * K, tracking: -K }; // ScreenTitle: 32 pt, -1 letter spacing.
 // ScreenTitle's row: 56 pt tall with the text baseline 39.5 pt down.
@@ -129,80 +128,130 @@ function Underline({ d, dash }: { d: string; dash: SharedValue<number> }) {
 const drawUnderline = (dash: SharedValue<number>) =>
   dash.set(withTiming(0, { duration: 300, easing: Easing.out(Easing.cubic) }));
 
-// ---------- Feed: fries holding up a receipt ----------
+// The Block uses a 216 × 60 canvas in points. The road follows the same
+// 300 ms underline timing as Rivals, with the same arrival and ray keyframes.
+const ROAD = 'M5 49 C59 39 102 56 151 48 Q181 43 201 46';
+const BLOCK_WIDTH = 216;
 
-const FEED = { x0: 18.26, base: 103.5, extent: 316 - 18.26, canvas: { x: 14, y: 18, w: 306, h: 142 } };
-// The receipt starts 18 px low, rises 3 px past its spot, then settles.
-const RECEIPT_START = 18;
-
-export function FeedTitle({ right }: { right?: ReactNode }) {
-  const { frame, ready, onRightLayout, size } = useTitleFrame(FEED.x0, FEED.base, FEED.canvas, FEED.extent, !!right);
-  const pending = useIntroPending('feed');
-  const dash = useSharedValue(pending ? DASH : 0);
-  const hop = useSharedValue(0);
-  const receipt = useSharedValue(pending ? RECEIPT_START : 0);
-  const ping = useSharedValue(pending ? 0 : 1);
-  useIntroOnce(
-    'feed',
-    () => {
-      drawUnderline(dash);
-      // The fries bob once: up 6.5 px by 200 ms, back down by 400 ms (a half sine).
-      hop.set(withSequence(
-        withTiming(-6.5, { duration: 200, easing: Easing.out(Easing.sin) }),
-        withTiming(0, { duration: 200, easing: Easing.in(Easing.sin) }),
-      ));
-      receipt.set(withDelay(90, withSequence(
-        withTiming(-3, { duration: 360, easing: Easing.out(Easing.quad) }),
-        withDelay(70, withTiming(0, { duration: 100, easing: Easing.inOut(Easing.quad) })),
-      )));
-      ping.set(withDelay(320, withTiming(1, { duration: 160, easing: Easing.out(Easing.quad) })));
-    },
-    () => {
-      dash.set(0);
-      hop.set(0);
-      receipt.set(0);
-      ping.set(1);
-    },
-    ready,
+export function BlockTitle({ night }: { night: boolean }) {
+  const [width, setWidth] = useState(0);
+  return (
+    <View
+      style={styles.block}
+      onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
+      accessible
+      accessibilityRole="header"
+      accessibilityLabel="The Block"
+    >
+      {width > 0 && <BlockArt night={night} s={Math.min(width / BLOCK_WIDTH, 1)} />}
+    </View>
   );
+}
 
+function BlockArt({ night, s }: { night: boolean; s: number }) {
+  const revealed = useContext(SplashRevealContext);
+  const { dash, cross: arrival, rays } = useTitleMotion('feed', revealed);
+  const road = useAnimatedStyle(() => ({
+    width: `${100 * (1 - dash.value / DASH)}%` as const,
+  }));
+  const car = useAnimatedStyle(() => ({
+    opacity: Math.min(1, arrival.value * 3),
+    transform: [
+      { translateX: -25 * (1 - arrival.value) * s },
+      { translateY: -4 * Math.sin(Math.PI * arrival.value) * s },
+      { rotate: `${(arrival.value - 1) * 12}deg` },
+      { scale: 0.65 + 0.35 * arrival.value },
+    ],
+  }));
+  const burst = useAnimatedStyle(() => ({
+    opacity: rays.value > 0.001 ? 1 : 0,
+    transform: [{ scale: rays.value }],
+  }));
+  const frame: Frame = {
+    s,
+    layer: { position: 'absolute', left: 0, top: 0, width: BLOCK_WIDTH * s, height: 60 * s },
+    viewBox: '0 0 216 60',
+    at: (x, y) => [x * s, y * s, 0],
+  };
+
+  return (
+    <View pointerEvents="none" style={{ width: frame.layer.width, height: frame.layer.height }}>
+      <Layer frame={frame}>
+        <TitleWord word="The" x={0} y={37} size={32} tracking={-1} fill={night ? CREAM : INK} />
+        <TitleWord word="Block" x={66} y={37} size={32} tracking={-1} fill={night ? CREAM : INK} />
+      </Layer>
+      <Animated.View style={[styles.road, road]}>
+        <Layer frame={frame}>
+          <Path d={ROAD} stroke={INK} strokeWidth={8.5} fill="none" strokeLinecap="round" />
+          <Path d={ROAD} stroke={CREAM} strokeWidth={1.8} fill="none" strokeDasharray={[7, 6]} strokeLinecap="round" />
+        </Layer>
+      </Animated.View>
+      <Layer frame={frame} style={[car, { transformOrigin: frame.at(186, 42) }]}>
+        <G stroke={INK} strokeWidth={2.4} strokeLinejoin="round" strokeLinecap="round">
+          <Path
+            fill={FRIES}
+            d="M173 26L166 10L172 8L177 17L175 4L182 3L184 15L187 5L193 7L191 19L197 12L202 16L195 27Z"
+          />
+          <Path d="M179 6L180 14M189 8L188 13" stroke={SHINE} strokeWidth={1.8} />
+          <Path fill={CARTON} d="M166 20Q181 26 197 19L196 30L202 31Q206 32 206 38L170 39Z" />
+          <Path d="M178 28v1m9-1v1m-7 4q3 3 6 0" fill="none" strokeWidth={2.1} />
+          <Circle cx={176} cy={39} r={4.6} fill={CREAM} />
+          <Circle cx={197} cy={39} r={4.6} fill={CREAM} />
+        </G>
+      </Layer>
+      <Layer frame={frame} style={[burst, { transformOrigin: frame.at(201, 11) }]}>
+        <Path
+          d="M200 8l1-5m4 9 5-5m-3 10 6-1"
+          stroke={night ? SHINE : RED}
+          strokeWidth={2.7}
+          fill="none"
+          strokeLinecap="round"
+        />
+      </Layer>
+    </View>
+  );
+}
+
+// ---------- You: a snapshot of the fries mascot ----------
+
+const YOU = { x0: 0, base: BASELINE, extent: 232, canvas: { x: -4, y: -24, w: 250, h: 150 } };
+
+export function YouTitle({ right }: { right: ReactNode }) {
+  const { frame, ready, onRightLayout, size } = useTitleFrame(YOU.x0, YOU.base, YOU.canvas, YOU.extent, true);
+  const { dash, cross: arrival, rays } = useTitleMotion('you', ready);
   const { s } = frame;
-  const friesStyle = useAnimatedStyle(() => ({ transform: [{ translateY: hop.value * s }] }));
-  const receiptStyle = useAnimatedStyle(() => ({ transform: [{ translateY: receipt.value * s }] }));
-  const pingStyle = useAnimatedStyle(() => ({
-    opacity: ping.value > 0.001 ? 1 : 0,
-    transform: [{ scale: ping.value }],
+  const photo = useAnimatedStyle(() => ({
+    opacity: Math.min(1, arrival.value * 3),
+    transform: [
+      { translateY: 18 * (1 - arrival.value) * s },
+      { rotate: `${-13 + 21 * arrival.value}deg` },
+      { scale: 0.5 + 0.5 * arrival.value },
+    ],
+  }));
+  const flash = useAnimatedStyle(() => ({
+    opacity: rays.value > 0.001 ? 1 : 0,
+    transform: [{ scale: rays.value }],
   }));
 
   return (
-    <TitleRow label="Feed" size={size} ready={ready} right={right} onRightLayout={onRightLayout}>
+    <TitleRow label="You" size={size} ready={ready} right={right} onRightLayout={onRightLayout}>
       <Layer frame={frame}>
-        <TitleWord word="Feed" x={FEED.x0} y={FEED.base} {...TITLE} />
-        <Underline d="M23 121.5Q80 113.5 141 119.5" dash={dash} />
+        <TitleWord word="You" x={YOU.x0} y={YOU.base} {...TITLE} />
+        <Underline d="M3 85Q46 77 90 83" dash={dash} />
       </Layer>
-      {/* The fries and carton from the Stamp of Shame art, tilted the other way and smiling. */}
-      <Layer frame={frame} style={friesStyle}>
-        <G
-          transform="translate(217.7 87.7) rotate(-7) scale(0.88)"
-          stroke={INK}
-          strokeWidth={4.6}
-          strokeLinejoin="round"
-          strokeLinecap="round"
-        >
-          <Path fill={FRIES} d="M-30 4L-44 -40L-31 -44L-20 -24L-23 -53L-8 -54L-5 -22L3 -61L18 -58L13 -25L25 -49L39 -44L22 9Z" />
-          <Path fill={CARTON} d="M-41 -12Q0 9 39 -12L29 45H-30Z" />
-          <Path fill="none" d="M-10 13v5m19 -5v5M-7 27q7 6 14 0" />
+      <Layer frame={frame} style={[photo, { transformOrigin: frame.at(161, 49) }]}>
+        <G transform="translate(161 49)" stroke={INK} strokeWidth={4.5} strokeLinejoin="round" strokeLinecap="round">
+          <Rect x={-42} y={-47} width={84} height={94} rx={5} fill={CREAM} />
+          <Rect x={-33} y={-38} width={66} height={66} rx={2} fill={blockColors.day} strokeWidth={3.5} />
+          <Path fill={FRIES} d="M-18 1L-29-23L-21-26L-13-15L-16-34L-7-35L-3-16L2-40L12-38L8-14L17-30L26-26L16 2Z" />
+          <Path d="M5-34L2-21M-12-30L-10-22" stroke={SHINE} strokeWidth={3} />
+          <Path fill={CARTON} d="M-26-8Q0 3 26-8L20 28H-20Z" />
+          <Path d="M-9 6v4M6 9l5-3M-5 17q6 6 12-1" fill="none" strokeWidth={4} />
+          <Path d="M-10 37h20" stroke={RED} strokeWidth={4} />
         </G>
       </Layer>
-      <Layer frame={frame} style={receiptStyle}>
-        <G stroke={INK} strokeWidth={4.5} strokeLinejoin="round" strokeLinecap="round">
-          <Path fill={CREAM} d="M249 74L301 85L291 140L286 134L281 139L275 133L270 138L264 132L258 136L252 129L246 128Z" />
-          <Path fill="none" d="M261 89L285 95M259 99L274 103M256 111L262 112.5M276 116L282 117.5" />
-          <Ellipse cx={246} cy={107} rx={6.8} ry={8.4} fill={CREAM} />
-        </G>
-      </Layer>
-      <Layer frame={frame} style={[pingStyle, { transformOrigin: frame.at(287, 57) }]}>
-        <Path d="M290 45L287 59M311 53L301 62" stroke={INK} strokeWidth={4.5} strokeLinecap="round" />
+      <Layer frame={frame} style={[flash, { transformOrigin: frame.at(211, 10) }]}>
+        <Path d="M209 0l3-12m6 18 10-9m-6 19 12-2" fill="none" stroke={RED} strokeWidth={5} strokeLinecap="round" />
       </Layer>
     </TitleRow>
   );
@@ -219,15 +268,14 @@ const CSS_EASE_IN_OUT = Easing.bezier(0.42, 0, 0.58, 1);
 // Rays burst from just above the cross.
 const RAYS_ORIGIN = { x: 284.5, y: 187.3 };
 
-export function RivalsTitle({ right }: { right?: ReactNode }) {
-  const { frame, ready, onRightLayout, size } = useTitleFrame(RIVALS.x0, RIVALS.base, RIVALS.canvas, RIVALS.extent, !!right);
-  const pending = useIntroPending('rivals');
+function useTitleMotion(key: 'feed' | 'rivals' | 'you', ready: boolean) {
+  const pending = useIntroPending(key);
   const dash = useSharedValue(pending ? DASH : 0);
-  // 0 = upright, 1 = crossed.
+  // Move to the landing point, overshoot slightly, then settle.
   const cross = useSharedValue(pending ? 0 : 1);
   const rays = useSharedValue(pending ? 0 : 1);
   useIntroOnce(
-    'rivals',
+    key,
     () => {
       drawUnderline(dash);
       // Swing in, hold, then clash: open 12% wider and settle back.
@@ -248,6 +296,13 @@ export function RivalsTitle({ right }: { right?: ReactNode }) {
     },
     ready,
   );
+
+  return { dash, cross, rays };
+}
+
+export function RivalsTitle({ right }: { right?: ReactNode }) {
+  const { frame, ready, onRightLayout, size } = useTitleFrame(RIVALS.x0, RIVALS.base, RIVALS.canvas, RIVALS.extent, !!right);
+  const { dash, cross, rays } = useTitleMotion('rivals', ready);
 
   const { s } = frame;
   const leftStyle = useAnimatedStyle(() => swing(LEFT, cross.value, s));
@@ -324,6 +379,8 @@ function Layer({
 }
 
 const styles = StyleSheet.create({
+  block: { flex: 1, height: 56, justifyContent: 'center' },
+  road: { position: 'absolute', top: 0, left: 0, bottom: 0, overflow: 'hidden' },
   // Same footprint as ScreenTitle, so nothing below moves.
   row: {
     flexDirection: 'row',

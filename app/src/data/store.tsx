@@ -1,5 +1,7 @@
 import type { Session as AuthSession } from '@supabase/supabase-js';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useExpiryClock } from '@/hooks/useExpiryClock';
+import { groupStops, readNeighborhood, recent, visiblePosts, type Stop } from '@/lib/block';
 import * as auth from '@/lib/auth';
 import { supabase, supabaseConfigured } from '@/lib/supabase';
 import {
@@ -50,6 +52,7 @@ type Store = {
   friends: Profile[];
   strangers: Profile[];
   feed: FeedPost[];
+  stops: Stop[];
   rivalries: Rivalry[];
   badges: typeof seedBadges;
   stats: typeof seedStats;
@@ -115,6 +118,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [badges, setBadges] = useState(seedBadges);
   const [profiles, setProfiles] = useState(seedProfiles);
   const [feed, setFeed] = useState(seedFeed);
+  const [neighborhood, setNeighborhood] = useState<{ key: string; names: string[] }>({ key: '', names: [] });
   const [rivalries, setRivalries] = useState(seedRivalries);
   const [stats, setStats] = useState(seedStats);
   const [notifications, setNotifications] = useState(seedNotifications);
@@ -153,13 +157,27 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     ),
     [profileIds, blockedIds, addedIds],
   );
-  const visibleFeed = useMemo(() => feed.filter((p) => p.kind === 'rivalry_result'
-    ? !blockedIds.includes(p.winnerId) && !blockedIds.includes(p.loserId)
-    : !blockedIds.includes(p.userId)), [feed, blockedIds]);
+  const now = useExpiryClock(feed, notifications);
+  const history = useMemo(() => visiblePosts(feed, new Set(visibleProfiles.map(p => p.id))), [feed, visibleProfiles]);
+  const visibleFeed = useMemo(() => recent(history, now), [history, now]);
+  const stops = useMemo(() => groupStops(history, neighborhood.names, now), [history, neighborhood.names, now]);
+  // Append only when a new restaurant arrives. Expiry and membership changes
+  // can remove visits but never reassign a lot or keep a visitor's identity.
+  if (signedIn && stops.length > neighborhood.names.length) {
+    setNeighborhood({ key: neighborhood.key, names: stops.map(stop => stop.chain) });
+  }
+  useEffect(() => {
+    if (!signedIn || !neighborhood.key) return;
+    try {
+      localStorage.setItem(neighborhood.key, JSON.stringify(neighborhood.names));
+    } catch {
+      // Keep the neighborhood in memory if device storage is full.
+    }
+  }, [signedIn, neighborhood]);
   const visibleRivalries = useMemo(() => rivalries.filter((r) => !blockedIds.includes(r.challengerId) && !blockedIds.includes(r.opponentId)), [rivalries, blockedIds]);
   // Recomputed when rivalries change; a Power Day lock that runs out mid-session clears on the next change.
   const myRivalryLock = useMemo(() => rivalryLock(rivalries, ME_ID), [rivalries]);
-  const visibleNotifications = useMemo(() => notifications.filter((n) => !blockedIds.includes(n.userId)), [notifications, blockedIds]);
+  const visibleNotifications = useMemo(() => recent(notifications, now).filter((n) => !blockedIds.includes(n.userId)), [notifications, blockedIds, now]);
   const incomingRequests = useMemo(() => seedStrangers.filter((p) => incomingIds.includes(p.id) && !blockedIds.includes(p.id)), [incomingIds, blockedIds]);
   const everyone = useMemo(
     () => [
@@ -207,6 +225,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         reachedAt: new Date().toISOString(),
         streakDays: 0,
       }] : seedProfiles);
+      const key = 'ffl.block.' + (opts?.fresh ? userIdRef.current : 'dev.' + s.username);
+      const saved = isNew ? [] : readNeighborhood(key);
+      setNeighborhood({ key, names: saved });
       setFeed(empty ? [] : seedFeed);
       setRivalries(empty ? [] : seedRivalries);
       setStats(empty ? { visits: 0, totalSpentCents: 0, topChain: null } : seedStats);
@@ -231,10 +252,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (supabaseConfigured) auth.signOut().catch(() => {});
     },
     deleteAccount: async () => {
+      const accountId = userIdRef.current;
       if (supabaseConfigured) {
         const { data } = await supabase.auth.getSession();
         if (data.session && !(await auth.deleteAccount())) return false;
       }
+      if (accountId) localStorage.removeItem('ffl.block.' + accountId);
       localStorage.removeItem(PROFILE_CACHE);
       setSession(SIGNED_OUT);
       setAuthState({ ready: true, needsProfile: null, resume: false });
@@ -429,11 +452,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [loadSession]);
 
   const gameplay = useMemo<GameplayStore>(() => ({
-    session, me, profiles: visibleProfiles, friends, strangers, feed: visibleFeed,
+    session, me, profiles: visibleProfiles, friends, strangers, feed: visibleFeed, stops,
     rivalries: visibleRivalries, rivalryLock: myRivalryLock, badges, stats, sentRequests,
     incomingRequests, blocked, profile, nameOf, everyone, showOnEveryone, invitesSent, ...actions,
     auth: authState, refreshProfile,
-  }), [session, me, visibleProfiles, friends, strangers, visibleFeed, visibleRivalries, myRivalryLock, badges,
+  }), [session, me, visibleProfiles, friends, strangers, visibleFeed, stops, visibleRivalries, myRivalryLock, badges,
     stats, sentRequests, incomingRequests, blocked, profile, nameOf, everyone, showOnEveryone, invitesSent, actions,
     authState, refreshProfile]);
   const value = useMemo<Store>(() => ({

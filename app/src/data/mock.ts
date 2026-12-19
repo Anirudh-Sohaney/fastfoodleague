@@ -212,6 +212,11 @@ export const seedFeed: FeedPost[] = [
     createdAt: at(3, 0, 5),
   },
   { id: 'p7', kind: 'logged', userId: 'u_ava', chain: 'Taco Bell', points: 17, createdAt: at(3, 23, 48) },
+  // Older discoveries keep a second street on the dev map without adding visible activity.
+  { id: 'p8', kind: 'logged', userId: 'u_maya', chain: 'Chipotle', points: 12, createdAt: at(9, 12, 10) },
+  { id: 'p9', kind: 'logged', userId: 'u_sam', chain: 'Burger King', points: 10, createdAt: at(10, 18, 0) },
+  { id: 'p10', kind: 'logged', userId: 'u_jake', chain: 'KFC', points: 14, createdAt: at(12, 14, 0) },
+  { id: 'p11', kind: 'logged', userId: 'u_priya', chain: 'Five Guys', points: 18, createdAt: at(15, 16, 20) },
 ];
 
 export const seedRivalries: Rivalry[] = [

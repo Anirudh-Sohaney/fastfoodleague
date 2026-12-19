@@ -85,3 +85,11 @@ export const floatingShadow = {
 export const layout = {
   minTarget: 48,
 } as const;
+
+// Grass at the edges of the illustrated Feed, including the area behind the tab bar.
+export const blockColors = { day: '#B8E68F', night: '#598675' } as const;
+
+export const blockTerrain = {
+  day: { bank: '#fff1ce', water: '#6bcddd', glint: '#cbf7fc', curb: '#c8bd9e', road: '#9999a2', marking: '#fffbea' },
+  night: { bank: '#898792', water: '#52618e', glint: '#999bc2', curb: '#545960', road: '#505264', marking: '#b2b7c4' },
+} as const;

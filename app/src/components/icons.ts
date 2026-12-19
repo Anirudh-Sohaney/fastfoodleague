@@ -37,3 +37,8 @@ export { default as Users } from 'lucide-react-native/icons/users';
 export { default as X } from 'lucide-react-native/icons/x';
 export { default as Zap } from 'lucide-react-native/icons/zap';
 export { default as ZapOff } from 'lucide-react-native/icons/zap-off';
+export { default as Moon } from 'lucide-react-native/icons/moon';
+export { default as Sun } from 'lucide-react-native/icons/sun';
+export { default as Minus } from 'lucide-react-native/icons/minus';
+export { default as LocateFixed } from 'lucide-react-native/icons/locate-fixed';
+export { default as List } from 'lucide-react-native/icons/list';
