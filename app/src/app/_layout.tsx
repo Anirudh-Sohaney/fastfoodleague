@@ -111,7 +111,6 @@ function RootStack() {
           />
           <Stack.Screen name="notifications" />
           <Stack.Screen name="friends" />
-          <Stack.Screen name="invite" options={{ gestureEnabled: false, animation: 'fade' }} />
           <Stack.Screen name="friend/[id]" />
           <Stack.Screen
             name="rivalry/new"
