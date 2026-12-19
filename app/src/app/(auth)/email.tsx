@@ -104,7 +104,7 @@ export default function Email() {
       {sent ? (
         <>
           <Text style={[type.bodySmall, { marginTop: -space.md, marginBottom: space.xl }]}>
-            Enter the {CODE_LENGTH}-digit code sent to {address}, or open the email on this phone and tap the link.
+            Enter the {CODE_LENGTH}-digit code sent to {address}.
           </Text>
           <Field
             label="Code"

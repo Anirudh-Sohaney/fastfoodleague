@@ -229,7 +229,8 @@
 
     "rate_limit": {
       // Number of emails that can be sent per hour. Requires auth.email.smtp to be enabled.
-      "email_sent": 2,
+      // Resend's free plan allows 100 a day, so this keeps one busy hour from using it all.
+      "email_sent": 30,
       // Number of SMS messages that can be sent per hour. Requires auth.sms to be enabled.
       "sms_sent": 30,
       // Number of anonymous sign-ins that can be made per hour per IP address. Requires enable_anonymous_sign_ins = true.
@@ -272,30 +273,30 @@
       // Number of seconds before the email OTP expires (defaults to 1 hour).
       "otp_expiry": 600,
 
-      // Use a production-ready SMTP server
-      // "smtp": {
-      //   "enabled": true,
-      //   "host": "smtp.sendgrid.net",
-      //   "port": 587,
-      //   "user": "apikey",
-      //   "pass": "env(SENDGRID_API_KEY)",
-      //   "admin_email": "admin@email.com",
-      //   "sender_name": "Admin"
-      // },
+      // Resend sends auth emails from the verified mail.fastfoodleague.live domain.
+      // The password is a send-only Resend key scoped to that domain, kept in the git-ignored
+      // .resend-smtp-key file. Push with: RESEND_SMTP_KEY=$(cat .resend-smtp-key) npx supabase config push
+      "smtp": {
+        "enabled": true,
+        "host": "smtp.resend.com",
+        "port": 465,
+        "user": "resend",
+        "pass": "env(RESEND_SMTP_KEY)",
+        "admin_email": "noreply@mail.fastfoodleague.live",
+        "sender_name": "Fast Food League"
+      },
 
       // The app signs in with a 6-digit code, so these emails must carry {{ .Token }} and no link.
-      // Free-plan projects can only change templates with a custom SMTP sender (auth.email.smtp).
-      // Uncomment once SMTP is set up, then run `npx supabase config push`.
-      // "template": {
-      //   "confirmation": {
-      //     "subject": "Your Fast Food League code",
-      //     "content_path": "./supabase/templates/confirmation.html"
-      //   },
-      //   "magic_link": {
-      //     "subject": "Your Fast Food League code",
-      //     "content_path": "./supabase/templates/magic_link.html"
-      //   }
-      // },
+      "template": {
+        "confirmation": {
+          "subject": "Your Fast Food League code",
+          "content_path": "./supabase/templates/confirmation.html"
+        },
+        "magic_link": {
+          "subject": "Your Fast Food League code",
+          "content_path": "./supabase/templates/magic_link.html"
+        }
+      },
       // "template": {
       //   "invite": {
       //     "subject": "You have been invited",
