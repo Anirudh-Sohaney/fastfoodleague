@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "arial",
+        "createdAt": "2026-12-19T20:14:17.927Z",
+        "reason": "Agent decision: legal pages reuse the existing waitlist site's Arial stack (waitlist/index.html) so they match the live site"
+      }
+    ]
+  }
+}
