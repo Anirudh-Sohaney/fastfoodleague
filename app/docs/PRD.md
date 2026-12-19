@@ -57,7 +57,7 @@ The app is React Native on Expo with Supabase as the whole backend, and everythi
 | Device attestation | Apple App Attest and Google Play Integrity | Proves `submit-receipt` calls come from the real app on a real device. Check the current Expo SDK docs for a supported module before picking a library |
 | Image prep | expo-image-manipulator | Resize to about 1000 px wide, JPEG about 100 to 150 KB, strip EXIF and location before upload |
 | Database | Supabase Postgres | Row-level security on every table |
-| Auth | Supabase Auth | Email one-time code plus Sign in with Apple (required on iOS if any social login is offered) and Google |
+| Auth | Supabase Auth | Email 6-digit one-time code plus Sign in with Apple (required on iOS if any social login is offered) and Google. Needs a custom SMTP sender (for example Resend): the free plan's built-in mailer can't use a code-only email template and sends only a few emails an hour |
 | Server logic | Supabase Edge Functions (TypeScript) | All scoring, duplicate checks and validation run here, never in the app. A separate Node server is optional, not needed for the MVP |
 | Files | Supabase Storage, private bucket | Receipt photos only, deleted after 24 hours |
 | Live feed | Supabase Realtime | Feed and leaderboard updates |
@@ -332,7 +332,7 @@ Ten table groups cover the MVP; every table has row-level security, and only Edg
 
 These are launch blockers: the App Store and Google Play reject social apps without them.
 
-- **Age gate:** email sign-ups enter a birth year; block under 13. Store only the year (`birth_year` stays null for Apple and Google sign-ups). Apple and Google sign-ups get no age question, by product decision. Known gap: a parent-managed child Apple ID or Google Family Link account can still get in. Mitigations: rate the app 13+ in App Store Connect and the Play Console so parental controls block it, and consider Apple's Declared Age Range and Google Play's Age Signals APIs (check their current availability and the state laws they cover) before launch.
+- **Age gate:** email sign-ups enter a birth year; block under 13. The code step has already created an auth account by then, so a blocked sign-up deletes it right away (no child's email is kept). `validate-profile` enforces the same rule on the server. Store only the year (`birth_year` stays null for Apple and Google sign-ups). Apple and Google sign-ups get no age question, by product decision. Known gap: a parent-managed child Apple ID or Google Family Link account can still get in. Mitigations: rate the app 13+ in App Store Connect and the Play Console so parental controls block it, and consider Apple's Declared Age Range and Google Play's Age Signals APIs (check their current availability and the state laws they cover) before launch.
 - **Friends-only visibility:** visits, feed posts and profiles are visible only to accepted friends. The one exception is the Everyone leaderboard, which shows strangers only the public card (avatar, username, title, rank, points), never anything that could locate or identify a user, such as a first name, chain, time or school. Users can opt out of Everyone in Settings.
 - **Report and block:** every feed post and profile has a menu with Report and Block. Blocking removes the friendship and hides both users from each other everywhere.
 - **Account deletion in the app:** Settings → Delete account calls `delete-account`, which removes the auth user, profile, visits, photos and friendships.
@@ -348,7 +348,7 @@ Build in this order; each step is done when its check passes on a real iPhone an
 
 1. **Project setup.** Expo + TypeScript + Expo Router, EAS development build, Supabase client, design tokens file, tab bar shell with placeholder screens.
    - Done when: the app installs from a dev build and all five tabs open.
-2. **Auth and profiles.** Sign up with email code, Apple and Google; birth year gate for email sign-ups only; username with server-side filtering.
+2. **Auth and profiles.** Sign up with email code, Apple and Google; birth year gate for email sign-ups only; username with server-side filtering. If the app closes between the code and the username step, the next launch resumes sign-up where it stopped.
    - Done when: an under-13 birth year is blocked, a slur username is rejected by the server, and a valid user lands on the Feed.
 3. **Friends.** Search by username, invite link, requests, accept, remove, block.
    - Done when: two test accounts can become friends and see each other; blocking hides both ways.
