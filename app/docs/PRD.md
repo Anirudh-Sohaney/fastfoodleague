@@ -362,6 +362,11 @@ Status as of December 19, 2026. Update this list as items finish; the Build orde
 
 1. **EAS development build.** Set up EAS (`eas.json`, Expo account, Apple Developer Program) and build a dev client. Then add Sign in with Apple and Google (needs the dev build plus keys in the Supabase dashboard).
 2. **Connect Supabase to the app.** Friends, feed (with Realtime), leaderboards and rivalries still run on sample data; switch them to the existing RPCs and tables. Add the testing accounts to `private.test_accounts`.
+   - **The Block backend** (the Feed):
+     - `block_feed()` RPC: posts from the user and their friends from the last 7 days, assembled in one call (author first name and avatar tone; chain, time and points for visits; badge name; winner, loser, scores and forfeit for rivalry results, with a non-friend rival shown only by public card). Excludes blocks both ways, never returns spend, store number or photos, and applies the 7-day cutoff on the server without deleting history.
+     - Discovered shops synced per account: a self-only table of chain names in discovery order (no coordinates), added by the server the first time a chain shows up in the user's feed and never removed. Replaces the device-only `ffl.block.*` list.
+     - In-app notifications: a self-only `notifications` table (recipient, kind, actor, subject, created, read), written by the server for friend requests and accepts, rivalry challenges, accepts and endings (including forfeits) and badges; RPCs to list the last 7 days and mark read, with the bell counting only unread items from those 7 days.
+     - Realtime: on a new feed post or notification, refetch through the RPCs rather than using the raw row, so visibility and block rules always apply.
 3. **Badge rules.** Award logic on the server and the title picker.
 4. **Receipt scanning pipeline.** ML Kit on the phone, chain parsers, image compression and upload, and `submit-receipt` with every Fake receipt defense check and points, including Power Day multipliers. Includes the hourly photo cleanup job. Decide first whether the phone runs ML Kit or only the server reads the receipt.
 
