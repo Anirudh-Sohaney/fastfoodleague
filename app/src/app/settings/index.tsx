@@ -42,6 +42,8 @@ export default function Settings() {
   const [timeSheet, setTimeSheet] = useState(false);
   const [deleteSheet, setDeleteSheet] = useState(false);
   const [confirm, setConfirm] = useState('');
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState(false);
   const [permission, setPermission] = useState<ReminderPermission>('undetermined');
 
   useEffect(() => {
@@ -167,14 +169,22 @@ export default function Settings() {
             autoCapitalize="none"
             autoCorrect={false}
           />
+          {deleteError ? (
+            <Text style={[type.bodySmall, { color: colors.leaderText }]}>
+              Couldn’t delete your account. Check your connection and try again.
+            </Text>
+          ) : null}
           <Button
-            label="Delete account"
-            disabled={confirm.trim() !== store.me.username}
-            onPress={() => {
-              // TODO(supabase): call the delete-account Edge Function.
+            label={deleting ? 'Deleting…' : 'Delete account'}
+            disabled={confirm.trim() !== store.me.username || deleting}
+            onPress={async () => {
               haptic.warn();
-              setDeleteSheet(false);
-              store.deleteAccount();
+              setDeleting(true);
+              setDeleteError(false);
+              const ok = await store.deleteAccount();
+              setDeleting(false);
+              if (ok) setDeleteSheet(false);
+              else setDeleteError(true);
             }}
           />
         </View>

@@ -23,6 +23,8 @@ import { Reveal } from '@/components/SplashReveal';
 import { STICKER, StickerButton } from '@/components/Sticker';
 import { Press } from '@/components/ui';
 import { useStore } from '@/data/store';
+import { sendCode } from '@/lib/auth';
+import { supabaseConfigured } from '@/lib/supabase';
 import { PRIVACY_URL, TERMS_URL } from '@/lib/links';
 import { colors, fonts, radius, space } from '@/theme/tokens';
 
@@ -33,6 +35,8 @@ const MODES: { key: Mode; label: string }[] = [
   { key: 'signin', label: 'Sign in' },
   { key: 'signup', label: 'Sign up' },
 ];
+
+let resumedThisLaunch = false;
 
 const EASE_OUT = Easing.bezier(0.16, 1, 0.3, 1);
 
@@ -54,31 +58,58 @@ const MOCK_PROVIDER_NAME = 'Riley';
 
 export default function Welcome() {
   const insets = useSafeAreaInsets();
-  const { signIn } = useStore();
+  const { signIn, auth } = useStore();
   const [mode, setMode] = useState<Mode>('signup');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [sending, setSending] = useState(false);
+  const [emailError, setEmailError] = useState<string | null>(null);
+
+  // Signed in with Supabase but sign-up never finished (app closed mid-way): on launch, pick up
+  // where it stopped. Once per launch, so backing out to here isn't undone.
+  useEffect(() => {
+    if (!auth.resume || !auth.needsProfile || resumedThisLaunch) return;
+    resumedThisLaunch = true;
+    router.push(auth.needsProfile === 'email' ? '/birth-year' : '/username');
+  }, [auth.resume, auth.needsProfile]);
   const reduceMotion = useReduceMotion();
 
   const switchMode = (next: Mode) => {
     if (next === mode) return;
     LayoutAnimation.configureNext(reduceMotion ? FORM_SWAP_REDUCED : FORM_SWAP);
     setMode(next);
+    setEmailError(null);
   };
 
   const signup = mode === 'signup';
   const emailOk = EMAIL.test(email.trim());
-  const ready = emailOk && (!signup || name.trim().length > 0);
+  const ready = emailOk && (!signup || name.trim().length > 0) && !sending;
   const cta = signup ? 'Sign up' : 'Sign in';
 
-  // TODO(auth): supabase.auth.signInWithOtp here; /email handles the code step.
-  const submit = () => router.push({ pathname: '/email', params: { email: email.trim(), name: name.trim(), mode } });
+  // Sends the 6-digit code here so a problem (no account, too many tries) shows on this screen;
+  // /email handles the code step.
+  const submit = async () => {
+    const address = email.trim().toLowerCase();
+    const next = { pathname: '/email' as const, params: { email: address, name: name.trim(), mode } };
+    if (!supabaseConfigured) return router.push(next);
+    setSending(true);
+    setEmailError(null);
+    const res = await sendCode(address, mode);
+    setSending(false);
+    if (res.ok) router.push(next);
+    else setEmailError(res.message);
+  };
   // Apple and Google ask for nothing beyond their own sheet: Google's account picker, or
   // the Apple ID prompt. No email code and no birth year; the name comes from the account.
   // TODO(auth): expo-apple-authentication / Google Sign-In, then supabase.auth.signInWithIdToken.
   // A new account goes on to pick a username; an existing one goes straight in, whichever
   // tab (Sign in / Sign up) the user tapped from.
   const social = () => {
+    // TODO(auth): needs a development build plus Apple and Google keys in the Supabase dashboard.
+    if (supabaseConfigured) {
+      setEmailError('Apple and Google sign-in aren’t ready yet. Use your email for now.');
+      return;
+    }
     if (signup) router.push({ pathname: '/username', params: { name: MOCK_PROVIDER_NAME } });
     else signIn({ firstName: 'Alex', username: 'alexeats', birthYear: null });
   };
@@ -145,7 +176,12 @@ export default function Welcome() {
             sticker
             value={email}
             trailing={emailOk ? <Ok /> : null}
-            onChangeText={setEmail}
+            onChangeText={(t) => {
+              setEmail(t);
+              setEmailError(null);
+            }}
+            hint={emailError}
+            error={!!emailError}
             keyboardType="email-address"
             autoCapitalize="none"
             autoCorrect={false}
@@ -158,7 +194,7 @@ export default function Welcome() {
         </Reveal>
 
         <Reveal order={3}>
-          <StickerButton label={cta} disabled={!ready} onPress={submit} />
+          <StickerButton label={sending ? 'Sending code…' : cta} disabled={!ready} onPress={submit} />
         </Reveal>
 
         <Reveal order={4} style={{ gap: space.md }}>

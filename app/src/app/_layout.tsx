@@ -34,8 +34,10 @@ function ReminderSync() {
 }
 
 function RootStack() {
-  const { session } = useGameplayStore();
+  const { session, auth } = useGameplayStore();
   const reducedMotion = useReducedMotion();
+  // Wait (under the splash) until the saved sign-in is checked, so a signed-in user never sees Welcome flash.
+  if (!auth.ready) return null;
   return (
     <>
       <Stack screenOptions={{
