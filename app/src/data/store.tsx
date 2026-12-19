@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useExpiryClock } from '@/hooks/useExpiryClock';
 import { groupStops, readNeighborhood, recent, visiblePosts, type Stop } from '@/lib/block';
 import { chainName } from '@/lib/chains';
+import { money } from '@/lib/format';
 import * as auth from '@/lib/auth';
 import { supabase, supabaseConfigured } from '@/lib/supabase';
 import {
@@ -266,9 +267,23 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     },
     logReceipt: (r, q) => {
       const now = new Date().toISOString();
+      const chain = chainName(r.chain);
       setFeed((f) => [
-        { id: `p_${Date.now()}`, kind: 'logged', userId: ME_ID, chain: chainName(r.chain), points: q.points, createdAt: now },
+        { id: `p_${Date.now()}`, kind: 'logged', userId: ME_ID, chain, points: q.points, createdAt: now },
         ...f,
+      ]);
+      // Every log also lands in Notifications as a record. It is already read:
+      // your own action should not light up the bell.
+      setNotifications((ns) => [
+        {
+          id: `n_log_${Date.now()}`,
+          kind: 'logged',
+          userId: ME_ID,
+          text: `logged ${chain} · ${money(r.totalCents)} · +${q.points} pts`,
+          createdAt: now,
+          read: true,
+        },
+        ...ns,
       ]);
       setProfiles((ps) =>
         ps.map((p) => (p.id === ME_ID ? {

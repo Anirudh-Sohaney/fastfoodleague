@@ -122,7 +122,8 @@ export type ReceiptQuote = {
 
 export type Notification = {
   id: string;
-  kind: 'friend_request' | 'rivalry' | 'passed' | 'badge';
+  /** `logged`: your own receipt, kept as a short log history. */
+  kind: 'friend_request' | 'rivalry' | 'passed' | 'badge' | 'logged';
   userId: string;
   text: string;
   createdAt: string;

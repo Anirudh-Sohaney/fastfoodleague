@@ -12,7 +12,8 @@ import { colors, fonts, space, type } from '@/theme/tokens';
 export default function Notifications() {
   const store = useStore();
   // Keep the unread dots visible for this visit, then mark everything read.
-  const [snapshot] = useState(store.notifications);
+  const [unread] = useState(() => new Set(store.notifications.filter((n) => !n.read).map((n) => n.id)));
+  const snapshot = store.notifications;
   useEffect(() => {
     store.markNotificationsRead();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -22,7 +23,8 @@ export default function Notifications() {
   const earlier = snapshot.filter((n) => dayLabel(n.createdAt) !== 'Today');
 
   const open = (n: Notification) => {
-    if (n.kind === 'rivalry') router.navigate('/rivals');
+    if (n.kind === 'logged') router.navigate('/feed');
+    else if (n.kind === 'rivalry') router.navigate('/rivals');
     else if (n.kind === 'friend_request') router.push('/friends');
     else router.push({ pathname: '/friend/[id]', params: { id: n.userId } });
   };
@@ -35,7 +37,7 @@ export default function Notifications() {
           {items.map((n, i) => {
             const who = store.profile(n.userId);
             if (!who) return null;
-            const name = store.nameOf(who);
+            const name = n.kind === 'logged' ? 'You' : store.nameOf(who);
             return (
               <Fragment key={n.id}>
                 {i > 0 ? <Divider inset={72} /> : null}
@@ -50,7 +52,7 @@ export default function Notifications() {
                     <Text style={{ fontFamily: fonts.medium, color: colors.text }}>{name}</Text> {n.text}
                   </Text>
                   <Text style={[type.bodySmall, { fontVariant: ['tabular-nums'] }]}>{time(n.createdAt)}</Text>
-                  {!n.read ? <View style={styles.unread} /> : null}
+                  {unread.has(n.id) || !n.read ? <View style={styles.unread} /> : null}
                 </Press>
               </Fragment>
             );
