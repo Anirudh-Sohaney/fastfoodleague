@@ -1,10 +1,14 @@
-import { Tabs } from 'expo-router';
+import { Redirect, Tabs } from 'expo-router';
 import { TabBar } from '@/components/TabBar';
+import { useGameplayStore } from '@/data/store';
 import { colors } from '@/theme/tokens';
 
 export const unstable_settings = { anchor: 'feed' };
 
 export default function TabsLayout() {
+  const { session } = useGameplayStore();
+  // A brand-new account sees the invite screen before anything else.
+  if (!session.onboarded) return <Redirect href="/invite" />;
   return (
     <Tabs
       tabBar={(props) => <TabBar {...props} />}

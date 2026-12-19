@@ -1,151 +1,332 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { Check } from 'lucide-react-native';
-import { Fragment, useState } from 'react';
+import { Check, Search, Shuffle, Trophy, UserPlus } from 'lucide-react-native';
+import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { PowerBolt, PowerDayText } from '@/components/PowerDayText';
+import Animated, {
+  Easing,
+  FadeIn,
+  FadeOut,
+  LayoutAnimationConfig,
+  SlideInLeft,
+  SlideInRight,
+  SlideOutLeft,
+  SlideOutRight,
+} from 'react-native-reanimated';
+import { Field } from '@/components/Field';
+import { Segmented } from '@/components/Segmented';
 import { StackScreen } from '@/components/StackScreen';
-import { Avatar, Button, Card, Divider, Press } from '@/components/ui';
-import { DEFAULT_RIVALRY_DAYS, POWER_DAY, POWER_DAY_EXAMPLE, RIVALRY_LENGTHS, rivalryLength } from '@/data/rules';
+import { Avatar, Button, Card, Divider, Press, SectionLabel } from '@/components/ui';
+import { Versus } from '@/components/Versus';
+import { DEFAULT_RIVALRY_DAYS, RIVALRY_LENGTHS, STRANGER_CHALLENGES_MAX, rivalryLength } from '@/data/rules';
 import { ME_ID, useGameplayStore } from '@/data/store';
+import type { AvatarTone, Rivalry } from '@/data/types';
+import { commas } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
 import { colors, fonts, outline, radius, space, type } from '@/theme/tokens';
 
 type Step = 'friend' | 'length' | 'stakes';
+type Pool = 'friends' | 'everyone';
+const POOLS: { key: Pool; label: string }[] = [
+  { key: 'friends', label: 'Friends' },
+  { key: 'everyone', label: 'Everyone' },
+];
+/** Rows shown under "Close to your level", and how many nearby players Random rival draws from. */
+const SHOWN = 8;
+const NEARBY_POOL = 20;
+const ORDER: Record<Step, number> = { friend: 0, length: 1, stakes: 2 };
+
+// Step changes slide like a stack push: forward comes in from the right, back from the left.
+// Into the stakes step it's a short crossfade instead, because Versus runs its own
+// entrance. All of these follow the system Reduce Motion setting (Reanimated's default).
+const MOVE = { duration: 300, easing: Easing.out(Easing.cubic) };
+const TRANSITIONS = {
+  forward: {
+    entering: SlideInRight.duration(MOVE.duration).easing(MOVE.easing),
+    exiting: SlideOutLeft.duration(MOVE.duration).easing(MOVE.easing),
+  },
+  back: {
+    entering: SlideInLeft.duration(MOVE.duration).easing(MOVE.easing),
+    exiting: SlideOutRight.duration(MOVE.duration).easing(MOVE.easing),
+  },
+  toStakes: { entering: FadeIn.duration(200), exiting: FadeOut.duration(200) },
+};
+type Transition = keyof typeof TRANSITIONS;
 
 export default function NewRivalry() {
   const params = useLocalSearchParams<{ friend?: string }>();
   const store = useGameplayStore();
   const [friendId, setFriendId] = useState<string | null>(params.friend ?? null);
   const [step, setStep] = useState<Step>(params.friend ? 'length' : 'friend');
+  const [transition, setTransition] = useState<Transition>('forward');
   const [days, setDays] = useState<number>(DEFAULT_RIVALRY_DAYS);
+  const [pool, setPool] = useState<Pool>(store.friends.length ? 'friends' : 'everyone');
+  const [q, setQ] = useState('');
+  const query = q.trim().toLowerCase().replace(/^@/, '');
 
   // One live rivalry per pair.
-  const busy = new Set(
-    store.rivalries
-      .filter((r) => r.status !== 'done' && (r.challengerId === ME_ID || r.opponentId === ME_ID))
-      .map((r) => (r.challengerId === ME_ID ? r.opponentId : r.challengerId)),
+  const live = useMemo(
+    () => store.rivalries.filter((r) => r.status !== 'done' && (r.challengerId === ME_ID || r.opponentId === ME_ID)),
+    [store.rivalries],
   );
-  const friend = friendId ? store.profile(friendId) : null;
+  const busy = useMemo(() => new Set(live.map((r) => (r.challengerId === ME_ID ? r.opponentId : r.challengerId))), [live]);
+  const friendIds = useMemo(() => new Set(store.friends.map((p) => p.id)), [store.friends]);
+  // Open challenges you sent to non-friends; the server enforces the same cap.
+  const atCap = live.filter((r) => r.status === 'pending' && r.challengerId === ME_ID && !friendIds.has(r.opponentId)).length
+    >= STRANGER_CHALLENGES_MAX;
+  // Anyone on Everyone who isn't you or a friend. Hidden and blocked players are already out.
+  const others = useMemo(
+    () => store.everyone.filter((p) => p.id !== ME_ID && !friendIds.has(p.id)),
+    [store.everyone, friendIds],
+  );
+  // Closest points total first, so a random pick is a fair fight.
+  const myPoints = store.me.totalPoints;
+  const nearby = useMemo(
+    () => others
+      .filter((p) => !busy.has(p.id))
+      .sort((a, b) => Math.abs(a.totalPoints - myPoints) - Math.abs(b.totalPoints - myPoints))
+      .slice(0, NEARBY_POOL),
+    [others, busy, myPoints],
+  );
+  const shown = useMemo(() => {
+    const list = query
+      ? others.filter((p) => p.username.toLowerCase().includes(query))
+        .sort((a, b) => Number(b.username.toLowerCase().startsWith(query)) - Number(a.username.toLowerCase().startsWith(query)))
+        .slice(0, SHOWN)
+      : nearby.slice(0, SHOWN);
+    // Keep a random pick visible even when it isn't in the first few rows.
+    const picked = !query && friendId && !friendIds.has(friendId) ? others.find((p) => p.id === friendId) : undefined;
+    return picked && !list.includes(picked) ? [picked, ...list] : list;
+  }, [query, others, nearby, friendId, friendIds]);
 
-  if (step === 'friend') {
-    return (
-      <StackScreen
-        close
-        title="Who’s your rival?"
-        footer={<Button label="Next" disabled={!friendId} onPress={() => setStep('length')} />}
-      >
-        <Card>
-          {store.friends.map((p, i) => {
-            const taken = busy.has(p.id);
-            const on = friendId === p.id;
-            return (
-              <Fragment key={p.id}>
-                {i > 0 ? <Divider inset={72} /> : null}
+  // A pick from the other tab would be off screen, so switching clears it.
+  const choosePool = (next: Pool) => {
+    if (next === pool) return;
+    setPool(next);
+    setFriendId(null);
+  };
+
+  // The outgoing step leaves with the `exiting` it last rendered with, so commit the
+  // transition first and switch steps on the next frame.
+  const go = (next: Step) => {
+    setTransition(next === 'stakes' ? 'toStakes' : ORDER[next] > ORDER[step] ? 'forward' : 'back');
+    requestAnimationFrame(() => setStep(next));
+  };
+
+  const { entering, exiting } = TRANSITIONS[transition];
+  return (
+    // Skip the first step's entrance (the route push already animates it) and any
+    // exits when the whole flow closes.
+    <LayoutAnimationConfig skipEntering skipExiting>
+      <View style={styles.stage}>
+        <Animated.View
+          key={step}
+          style={StyleSheet.absoluteFill}
+          entering={entering}
+          exiting={exiting}
+        >
+          {renderStep()}
+        </Animated.View>
+      </View>
+    </LayoutAnimationConfig>
+  );
+
+  function renderStep(): ReactNode {
+    const friend = friendId ? store.profile(friendId) : null;
+    const name = friend ? store.nameOf(friend) : 'they';
+
+    if (step === 'friend') {
+      const pick = (id: string) => setFriendId(id);
+      return (
+        <StackScreen
+          close
+          title="Who’s your rival?"
+          footer={<Button label="Next" disabled={!friendId} onPress={() => go('length')} />}
+        >
+          <Segmented options={POOLS} value={pool} onChange={choosePool} style={styles.pools} />
+          {pool === 'friends' ? (
+            store.friends.length ? (
+              <Card>
+                {store.friends.map((p, i) => (
+                  <Fragment key={p.id}>
+                    {i > 0 ? <Divider inset={72} /> : null}
+                    <PickRow
+                      name={p.firstName}
+                      tone={p.avatarTone}
+                      sub={busy.has(p.id) ? 'Already rivals' : `${commas(p.totalPoints)} pts`}
+                      on={friendId === p.id}
+                      disabled={busy.has(p.id)}
+                      onPress={() => pick(p.id)}
+                    />
+                  </Fragment>
+                ))}
+              </Card>
+            ) : (
+              <View style={styles.empty}>
+                <Text style={type.title}>No friends yet.</Text>
+                <Text style={type.bodySmall}>Pick someone from Everyone, or invite your crew.</Text>
+                <Button label="Find a rival on Everyone" icon={Trophy} onPress={() => choosePool('everyone')} />
+                <Button label="Invite friends" variant="soft" icon={UserPlus} onPress={() => router.push('/friends')} />
+              </View>
+            )
+          ) : !store.showOnEveryone ? (
+            <View style={styles.empty}>
+              <Text style={type.title}>You’re hidden from Everyone.</Text>
+              <Text style={type.bodySmall}>
+                Players you don’t know can only face you if you show up on Everyone. Turn it back on in Settings to challenge them.
+              </Text>
+              <Button label="Open Settings" variant="soft" onPress={() => router.push('/settings')} />
+            </View>
+          ) : (
+            <>
+              <Field
+                label="Find a player"
+                hideLabel
+                value={q}
+                onChangeText={setQ}
+                autoCapitalize="none"
+                autoCorrect={false}
+                placeholder="Search @username"
+                returnKeyType="search"
+                trailing={<Search size={20} color={colors.textMuted} strokeWidth={2} />}
+              />
+              {atCap ? (
+                <Text style={[type.bodySmall, styles.note]}>
+                  You have {STRANGER_CHALLENGES_MAX} open challenges out to players you don’t know. Wait for one to answer.
+                </Text>
+              ) : (
+                <Button
+                  label="Random rival"
+                  variant="soft"
+                  icon={Shuffle}
+                  style={styles.random}
+                  disabled={!nearby.length}
+                  onPress={() => {
+                    haptic.tap();
+                    const options = nearby.filter((p) => p.id !== friendId);
+                    const p = options[Math.floor(Math.random() * options.length)];
+                    if (p) pick(p.id);
+                  }}
+                />
+              )}
+              <SectionLabel>{query ? 'Players' : 'Close to your level'}</SectionLabel>
+              {shown.length ? (
+                <Card>
+                  {shown.map((p, i) => (
+                    <Fragment key={p.id}>
+                      {i > 0 ? <Divider inset={72} /> : null}
+                      <PickRow
+                        name={`@${p.username}`}
+                        tone={p.avatarTone}
+                        sub={busy.has(p.id) ? 'Already rivals' : [`${commas(p.totalPoints)} pts`, p.title].filter(Boolean).join(' · ')}
+                        on={friendId === p.id}
+                        disabled={busy.has(p.id) || atCap}
+                        onPress={() => pick(p.id)}
+                      />
+                    </Fragment>
+                  ))}
+                </Card>
+              ) : (
+                <Text style={[type.bodySmall, styles.note]}>No one goes by “{query}”.</Text>
+              )}
+              <Text style={[type.bodySmall, styles.note]}>
+                They only see your username, title, points and streak. No messages.
+              </Text>
+            </>
+          )}
+        </StackScreen>
+      );
+    }
+
+    if (step === 'length') {
+      return (
+        <StackScreen
+          close={!!params.friend}
+          onBack={params.friend ? undefined : () => go('friend')}
+          title="How long?"
+          footer={<Button label="Next" onPress={() => go('stakes')} />}
+        >
+          <View style={styles.options} accessibilityRole="radiogroup">
+            {RIVALRY_LENGTHS.map((l) => {
+              const on = l.days === days;
+              return (
                 <Press
-                  disabled={taken}
-                  scaleTo={0.99}
-                  onPress={() => setFriendId(p.id)}
+                  key={l.days}
+                  onPress={() => setDays(l.days)}
+                  scaleTo={0.98}
                   accessibilityRole="radio"
-                  accessibilityState={{ selected: on, disabled: taken }}
-                  style={[styles.row, on && { backgroundColor: colors.surfaceSoft }, taken && { opacity: 0.45 }]}
+                  accessibilityState={{ selected: on }}
+                  accessibilityLabel={`${l.label}. ${l.note}`}
+                  style={[styles.option, on && styles.optionOn]}
                 >
-                  <Avatar name={p.firstName} tone={p.avatarTone} size={44} />
-                  <View style={{ flex: 1 }}>
-                    <Text style={[type.bodyStrong, { fontFamily: fonts.medium }]}>{p.firstName}</Text>
-                    <Text style={type.bodySmall}>{taken ? 'Already rivals' : `${p.totalPoints} pts`}</Text>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text style={type.title}>{l.label}</Text>
+                    <Text style={type.bodySmall}>{l.note}</Text>
                   </View>
                   <Radio on={on} />
                 </Press>
-              </Fragment>
-            );
-          })}
-        </Card>
-      </StackScreen>
-    );
-  }
-
-  if (step === 'length') {
-    return (
-      <StackScreen
-        close={!!params.friend}
-        onBack={params.friend ? undefined : () => setStep('friend')}
-        title="How long?"
-        footer={<Button label="Next" onPress={() => setStep('stakes')} />}
-      >
-        <View style={styles.options} accessibilityRole="radiogroup">
-          {RIVALRY_LENGTHS.map((l) => {
-            const on = l.days === days;
-            return (
-              <Press
-                key={l.days}
-                onPress={() => setDays(l.days)}
-                scaleTo={0.98}
-                accessibilityRole="radio"
-                accessibilityState={{ selected: on }}
-                accessibilityLabel={`${l.label}. ${l.note}`}
-                style={[styles.option, on && styles.optionOn]}
-              >
-                <View style={{ flex: 1, gap: 2 }}>
-                  <Text style={type.title}>{l.label}</Text>
-                  <Text style={type.bodySmall}>{l.note}</Text>
-                </View>
-                <Radio on={on} />
-              </Press>
-            );
-          })}
-        </View>
-        <Text style={[type.bodySmall, styles.note]}>The clock starts when {friend?.firstName ?? 'they'} accepts.</Text>
-      </StackScreen>
-    );
-  }
-
-  const { chain, dollars, points } = POWER_DAY_EXAMPLE;
-  return (
-    <StackScreen
-      onBack={() => setStep('length')}
-      title="The stakes"
-      footer={
-        <>
-          <Text style={[type.bodySmall, { textAlign: 'center' }]}>
-            {rivalryLength(days)} vs {friend?.firstName}. Most points wins.
-          </Text>
-          <Button
-            label={`Challenge ${friend?.firstName ?? ''}`}
-            disabled={!friendId}
-            onPress={() => {
-              if (!friendId) return;
-              haptic.success();
-              store.createRivalry(friendId, days);
-              router.dismissTo('/rivals');
-            }}
-          />
-        </>
-      }
-    >
-      <View style={styles.stakes}>
-        <View style={styles.win} accessible accessibilityLabel={`If you win: ${POWER_DAY.win}x Power Day.`}>
-          <Text style={styles.winKicker}>If you win</Text>
-          <View style={styles.winHeadline}>
-            <PowerBolt size={34} color={colors.highlight} fill={colors.highlight} strokeWidth={2} />
-            <Text style={styles.winBig}>{POWER_DAY.win}x</Text>
+              );
+            })}
           </View>
-          <PowerDayText style={styles.winTitle} />
-          <Text style={styles.winBody}>
-            The day after it ends, every receipt you log earns {POWER_DAY.win}x points. A ${dollars} {chain} run
-            scores {Math.round(points * POWER_DAY.win)} instead of {points}.
-          </Text>
-        </View>
+          <Text style={[type.bodySmall, styles.note]}>The clock starts when {name} accepts.</Text>
+        </StackScreen>
+      );
+    }
 
-        <View style={styles.lose} accessible accessibilityLabel={`If you lose: ${POWER_DAY.lose}x points for a day.`}>
-          <Text style={styles.loseKicker}>If you lose</Text>
-          <Text style={type.title}>{POWER_DAY.lose}x for a day</Text>
-          <Text style={type.bodySmall}>
-            The day after, your receipts earn {POWER_DAY.lose}x. That ${dollars} run scores{' '}
-            {Math.round(points * POWER_DAY.lose)}. Barely a scratch.
-          </Text>
-        </View>
+    if (!friend || !friendId) return null;
+    const { me, rival } = records(store.rivalries, friend.id);
+    return (
+      <Versus
+        me={{ profile: store.me, name: store.me.firstName, label: 'You', ...me }}
+        rival={{ profile: friend, name, label: name, ...rival }}
+        terms={`${rivalryLength(days)} · Most points wins`}
+        onBack={() => go('length')}
+        onChallenge={() => {
+          haptic.success();
+          store.createRivalry(friendId, days);
+          router.dismissTo('/rivals');
+        }}
+      />
+    );
+  }
+}
+
+/** Count both players' finished rivalries, including matches against each other. */
+function records(rivalries: Rivalry[], rivalId: string) {
+  const me = { wins: 0, losses: 0 };
+  const rival = { wins: 0, losses: 0 };
+  for (const { status, winnerId, challengerId, opponentId } of rivalries) {
+    if (status !== 'done' || !winnerId) continue;
+    if (challengerId === ME_ID || opponentId === ME_ID) me[winnerId === ME_ID ? 'wins' : 'losses']++;
+    if (challengerId === rivalId || opponentId === rivalId) rival[winnerId === rivalId ? 'wins' : 'losses']++;
+  }
+  return { me, rival };
+}
+
+function PickRow({ name, tone, sub, on, disabled, onPress }: {
+  name: string;
+  tone: AvatarTone;
+  sub: string;
+  on: boolean;
+  disabled: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Press
+      disabled={disabled}
+      scaleTo={0.99}
+      onPress={onPress}
+      accessibilityRole="radio"
+      accessibilityLabel={`${name}. ${sub}`}
+      accessibilityState={{ selected: on, disabled }}
+      style={[styles.row, on && { backgroundColor: colors.surfaceSoft }, disabled && { opacity: 0.45 }]}
+    >
+      <Avatar name={name} tone={tone} size={44} />
+      <View style={{ flex: 1 }}>
+        <Text style={[type.bodyStrong, { fontFamily: fonts.medium }]} numberOfLines={1}>{name}</Text>
+        <Text style={type.bodySmall} numberOfLines={1}>{sub}</Text>
       </View>
-    </StackScreen>
+      <Radio on={on} />
+    </Press>
   );
 }
 
@@ -158,6 +339,7 @@ function Radio({ on }: { on: boolean }) {
 }
 
 const styles = StyleSheet.create({
+  stage: { flex: 1, backgroundColor: colors.bg, overflow: 'hidden' },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -190,33 +372,7 @@ const styles = StyleSheet.create({
   },
   optionOn: { backgroundColor: colors.surfaceSoft },
   note: { textAlign: 'center', marginTop: space.lg },
-  stakes: { gap: space.md },
-  win: {
-    backgroundColor: colors.text,
-    borderRadius: radius.hero,
-    padding: space.xxl,
-    gap: space.xs,
-    // Keeps the Power Day embers inside the card.
-    overflow: 'hidden',
-  },
-  winKicker: { ...type.label, color: colors.receiptRule },
-  winHeadline: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: space.xs },
-  winBig: {
-    fontFamily: fonts.heading,
-    fontSize: 56,
-    lineHeight: 62,
-    letterSpacing: -2,
-    color: colors.highlight,
-    fontVariant: ['tabular-nums'],
-  },
-  winTitle: { fontFamily: fonts.heading, fontSize: 28, lineHeight: 34, letterSpacing: -0.5, color: colors.surface },
-  winBody: { ...type.body, color: colors.surface, marginTop: space.sm },
-  lose: {
-    backgroundColor: colors.surface,
-    ...outline,
-    borderRadius: radius.hero,
-    padding: space.xxl,
-    gap: space.xs,
-  },
-  loseKicker: { ...type.label },
+  pools: { marginBottom: space.lg },
+  random: { marginTop: space.md },
+  empty: { gap: space.md, alignItems: 'stretch', paddingTop: space.md },
 });

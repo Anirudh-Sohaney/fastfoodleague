@@ -1,4 +1,4 @@
-import { Ban, Flag } from 'lucide-react-native';
+import { Ban, Flag, UserMinus } from 'lucide-react-native';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { useGameplayStore } from '@/data/store';
@@ -15,16 +15,21 @@ export function ReportBlockSheet({
   postId,
   onClose,
   onBlocked,
+  onRemoved,
 }: {
   userId: string | null;
   postId?: string;
   onClose: () => void;
   onBlocked?: () => void;
+  /** Friend profiles pass this to offer Remove friend. */
+  onRemoved?: () => void;
 }) {
   const store = useGameplayStore();
-  const [step, setStep] = useState<'menu' | 'report' | 'block' | 'done'>('menu');
+  const [step, setStep] = useState<'menu' | 'report' | 'block' | 'remove' | 'done'>('menu');
   const person = userId ? store.profile(userId) : undefined;
-  const name = person?.firstName ?? '';
+  // Strangers only ever see a username, never a first name.
+  const name = person ? store.nameOf(person) : '';
+  const isFriend = !!userId && store.friends.some((f) => f.id === userId);
 
   const close = () => {
     onClose();
@@ -40,6 +45,8 @@ export function ReportBlockSheet({
           ? 'What’s wrong?'
           : step === 'block'
             ? `Block ${name}?`
+            : step === 'remove'
+              ? `Remove ${name}?`
             : step === 'done'
               ? 'Thanks for the report'
               : name
@@ -52,7 +59,27 @@ export function ReportBlockSheet({
             label={postId ? 'Report post' : `Report ${name}`}
             onPress={() => setStep('report')}
           />
+          {onRemoved && isFriend ? (
+            <SheetAction icon={UserMinus} label="Remove friend" onPress={() => setStep('remove')} />
+          ) : null}
           <SheetAction icon={Ban} label={`Block ${name}`} destructive onPress={() => setStep('block')} />
+        </View>
+      )}
+      {step === 'remove' && (
+        <View style={{ gap: space.lg }}>
+          <Text style={type.bodySmall}>
+            You’ll leave each other’s feed and Hall of Shame. They won’t be told, and you can add each other again later.
+          </Text>
+          <Button
+            label="Remove friend"
+            onPress={() => {
+              if (userId) store.removeFriend(userId);
+              haptic.warn();
+              close();
+              onRemoved?.();
+            }}
+          />
+          <Button label="Cancel" variant="soft" onPress={close} />
         </View>
       )}
       {step === 'report' && (

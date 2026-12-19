@@ -23,7 +23,8 @@ function check(u: string): string | null {
 }
 
 export default function Username() {
-  const { birthYear, name: given } = useLocalSearchParams<{ birthYear: string; name?: string }>();
+  // birthYear only comes from the email sign-up; Apple and Google skip it.
+  const { birthYear, name: given } = useLocalSearchParams<{ birthYear?: string; name?: string }>();
   const { signIn } = useStore();
   const [name, setName] = useState(given ?? '');
   const [username, setUsername] = useState('');
@@ -45,7 +46,7 @@ export default function Username() {
           disabled={!ok}
           onPress={() => {
             haptic.success();
-            signIn({ firstName: name.trim(), username, birthYear: Number(birthYear) || null });
+            signIn({ firstName: name.trim(), username, birthYear: Number(birthYear) || null }, { isNew: true });
           }}
         />
       }

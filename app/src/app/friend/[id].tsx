@@ -97,6 +97,7 @@ export default function FriendProfile() {
         userId={menu ? person.id : null}
         onClose={() => setMenu(false)}
         onBlocked={() => router.back()}
+        onRemoved={() => router.back()}
       />
     </StackScreen>
   );

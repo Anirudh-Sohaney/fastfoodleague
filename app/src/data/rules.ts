@@ -9,6 +9,17 @@ export const RIVALRY_LENGTHS = [
 
 export const DEFAULT_RIVALRY_DAYS = 7;
 
+/** Open challenges you can have out to non-friends at once, so nobody spams strangers. */
+export const STRANGER_CHALLENGES_MAX = 3;
+
+/** A streak shows (flame and count) from 2 days in a row; from 7 the avatar gets a fire ring. */
+export const STREAK_SHOW = 2;
+export const STREAK_FIRE = 7;
+
+/** Only the first $30 of an order earns points ($1 = 1 point). Bigger orders still log. */
+export const VISIT_CAP_CENTS = 3000;
+export const VISIT_CAP_LABEL = `$${VISIT_CAP_CENTS / 100}`;
+
 /**
  * Rivalry stakes. The day after a rivalry ends, the winner's receipts earn 1.5x points
  * (a Power Day) and the loser's earn 0.9x. A tie gives no boost to either.

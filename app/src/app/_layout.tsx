@@ -13,13 +13,25 @@ import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AnimatedSplash } from '@/components/AnimatedSplash';
 import { SplashRevealContext } from '@/components/SplashReveal';
-import { StoreProvider, useGameplayStore } from '@/data/store';
+import { StoreProvider, useGameplayStore, useStore } from '@/data/store';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
+import { clearReminder, syncReminder } from '@/lib/reminder';
 import { colors } from '@/theme/tokens';
 
 export const unstable_settings = { anchor: '(tabs)' };
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
+
+/** Keeps the phone's scheduled daily reminder in step with the setting. Never prompts. */
+function ReminderSync() {
+  const { session, reminder } = useStore();
+  const { enabled, hour, minute } = reminder;
+  useEffect(() => {
+    if (session.signedIn) syncReminder({ enabled, hour, minute });
+    else clearReminder();
+  }, [session.signedIn, enabled, hour, minute]);
+  return null;
+}
 
 function RootStack() {
   const { session } = useGameplayStore();
@@ -51,6 +63,7 @@ function RootStack() {
           />
           <Stack.Screen name="notifications" />
           <Stack.Screen name="friends" />
+          <Stack.Screen name="invite" options={{ gestureEnabled: false, animation: 'fade' }} />
           <Stack.Screen name="friend/[id]" />
           <Stack.Screen
             name="rivalry/new"
@@ -91,6 +104,7 @@ export default function RootLayout() {
         <SplashRevealContext.Provider value={revealed}>
           <View style={{ flex: 1, backgroundColor: colors.bg }}>
             <StatusBar style="dark" />
+            <ReminderSync />
             <RootStack />
             {splashDone ? null : <AnimatedSplash onReveal={reveal} onDone={finishSplash} />}
           </View>

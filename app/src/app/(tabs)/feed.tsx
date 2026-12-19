@@ -1,11 +1,12 @@
 import { router } from 'expo-router';
-import { Bell, UserPlus } from 'lucide-react-native';
+import { Bell, Trophy, UserPlus } from 'lucide-react-native';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { FlatList, StyleSheet, Text, View, type ListRenderItem } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ReportBlockSheet } from '@/components/ReportBlockSheet';
 import { useTabClearance } from '@/components/Screen';
-import { Avatar, EmptyState, IconButton, PointsChip, Press, ScreenTitle, SplitBar } from '@/components/ui';
+import { FeedTitle } from '@/components/TabTitles';
+import { Avatar, Button, EmptyState, IconButton, PointsChip, Press, SplitBar } from '@/components/ui';
 import { POWER_DAY } from '@/data/rules';
 import { ME_ID, useGameplayStore, useStore } from '@/data/store';
 import type { FeedPost, Profile } from '@/data/types';
@@ -63,25 +64,28 @@ export default function Feed() {
         showsVerticalScrollIndicator={false}
         ListHeaderComponent={
           <>
-            <ScreenTitle
-              right={
-                <NotificationsButton />
-              }
-            >
-              Feed
-            </ScreenTitle>
+            <FeedTitle right={<NotificationsButton />} />
             {rivalry ? <RivalryStrip rivalryId={rivalry.id} /> : null}
             <View style={{ height: space.md }} />
           </>
         }
         ListEmptyComponent={
           noFriends ? (
-            <EmptyState
-              icon={UserPlus}
-              title="Nobody’s eaten. Suspicious."
-              action="Invite friends"
-              onPress={() => router.push('/friends')}
-            />
+            <View style={{ gap: space.md }}>
+              <EmptyState
+                icon={UserPlus}
+                title="Nobody’s eaten. Suspicious."
+                action="Invite friends"
+                onPress={() => router.push('/friends')}
+              />
+              {/* Strangers never show up in the feed; they're on the Everyone board. */}
+              <Button
+                label="See who’s on the app"
+                variant="soft"
+                icon={Trophy}
+                onPress={() => router.navigate('/board')}
+              />
+            </View>
           ) : undefined
         }
       />
@@ -103,16 +107,17 @@ function RivalryStrip({ rivalryId }: { rivalryId: string }) {
   const them = store.profile(iAmChallenger ? r.opponentId : r.challengerId)!;
   const mine = iAmChallenger ? r.challengerPoints : r.opponentPoints;
   const theirs = iAmChallenger ? r.opponentPoints : r.challengerPoints;
+  const name = store.nameOf(them);
 
   return (
     <Press
       onPress={() => router.navigate('/rivals')}
-      accessibilityLabel={`You ${mine}, ${them.firstName} ${theirs}, ${daysLeft(r.endsAt)}. Open rivals.`}
+      accessibilityLabel={`You ${mine}, ${name} ${theirs}, ${daysLeft(r.endsAt)}. Open rivals.`}
       style={styles.strip}
     >
       <View style={styles.stripTop}>
         <Text style={styles.stripTitle}>
-          You {mine} · {them.firstName} {theirs}
+          You {mine} · {name} {theirs}
         </Text>
         <Text style={styles.stripMeta}>{daysLeft(r.endsAt)}</Text>
       </View>

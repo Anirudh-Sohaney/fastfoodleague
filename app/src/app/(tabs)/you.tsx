@@ -6,9 +6,12 @@ import { BadgeGrid, ProfileHeader, StatStrip, badgeIcon } from '@/components/Pro
 import { Screen } from '@/components/Screen';
 import { Sheet } from '@/components/Sheet';
 import { Button, IconButton, Press, ScreenTitle, SectionLabel } from '@/components/ui';
+import { byPoints, everyoneLeaderboard } from '@/data/mockServer';
 import { ME_ID, useGameplayStore } from '@/data/store';
-import { money } from '@/lib/format';
+import { commas, money } from '@/lib/format';
 import { colors, outline, radius, space, type } from '@/theme/tokens';
+
+const NO_ONE_HIDDEN = new Set<string>();
 
 export default function You() {
   const store = useGameplayStore();
@@ -16,12 +19,12 @@ export default function You() {
   const me = store.me;
   const earned = store.badges.filter((b) => b.earnedAt);
 
-  const rank = useMemo(() => {
-    const ranked = [...store.profiles].sort(
-      (a, b) => b.totalPoints - a.totalPoints || a.reachedAt.localeCompare(b.reachedAt),
-    );
-    return ranked.findIndex((p) => p.id === ME_ID) + 1;
-  }, [store.profiles]);
+  const rank = useMemo(() => [...store.profiles].sort(byPoints('all')).findIndex((p) => p.id === ME_ID) + 1, [store.profiles]);
+  // You always see your own Everyone rank, even when hidden from other people's boards.
+  const everyoneRank = useMemo(
+    () => everyoneLeaderboard(store.everyone, store.me, 'all', NO_ONE_HIDDEN).me.rank,
+    [store.everyone, store.me],
+  );
 
   return (
     <Screen>
@@ -34,10 +37,11 @@ export default function You() {
       <StatStrip
         items={[
           { value: String(me.totalPoints), label: 'Points', accent: true },
-          { value: `#${rank}`, label: 'Rank' },
-          { value: String(store.stats.visits), label: 'Runs' },
+          { value: `#${commas(rank)}`, label: 'Friends' },
+          { value: `#${commas(everyoneRank)}`, label: 'Everyone' },
         ]}
         footer={[
+          `${store.stats.visits} ${store.stats.visits === 1 ? 'run' : 'runs'}`,
           `${money(store.stats.totalSpentCents)} spent`,
           store.stats.topChain ? `mostly ${store.stats.topChain.name}` : null,
         ]

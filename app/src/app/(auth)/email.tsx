@@ -29,7 +29,11 @@ export default function Email() {
       onBack={sent && !params.email ? () => setSent(false) : undefined}
       footer={
         sent ? (
-          <Button label="Continue" disabled={code.length !== 6} onPress={verified} />
+          <>
+            <Button label="Continue" disabled={code.length !== 6} onPress={verified} />
+            {/* DEV ONLY until Supabase sends real codes; stripped from release builds. */}
+            {__DEV__ ? <Button label="Skip code (dev)" variant="soft" onPress={verified} /> : null}
+          </>
         ) : (
           <Button label="Send code" disabled={!EMAIL.test(email.trim())} onPress={() => setSent(true)} />
         )

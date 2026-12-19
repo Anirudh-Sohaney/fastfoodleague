@@ -8,6 +8,7 @@ import {
   Image,
   KeyboardAvoidingView,
   LayoutAnimation,
+  Linking,
   Platform,
   ScrollView,
   StyleSheet,
@@ -22,6 +23,7 @@ import { Reveal } from '@/components/SplashReveal';
 import { STICKER, StickerButton } from '@/components/Sticker';
 import { Press } from '@/components/ui';
 import { useStore } from '@/data/store';
+import { PRIVACY_URL, TERMS_URL } from '@/lib/links';
 import { colors, fonts, radius, space } from '@/theme/tokens';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -47,6 +49,9 @@ const FORM_SWAP_REDUCED = {
   delete: { type: LayoutAnimation.Types.easeOut, property: LayoutAnimation.Properties.opacity, duration: 120 },
 };
 
+// Mock: the first name Apple or Google would hand back for a new account.
+const MOCK_PROVIDER_NAME = 'Riley';
+
 export default function Welcome() {
   const insets = useSafeAreaInsets();
   const { signIn } = useStore();
@@ -68,19 +73,34 @@ export default function Welcome() {
 
   // TODO(auth): supabase.auth.signInWithOtp here; /email handles the code step.
   const submit = () => router.push({ pathname: '/email', params: { email: email.trim(), name: name.trim(), mode } });
-  // TODO(auth): wire Apple / Google through Supabase Auth. Both skip the email code step.
-  const social = () => router.push('/birth-year');
+  // Apple and Google ask for nothing beyond their own sheet: Google's account picker, or
+  // the Apple ID prompt. No email code and no birth year; the name comes from the account.
+  // TODO(auth): expo-apple-authentication / Google Sign-In, then supabase.auth.signInWithIdToken.
+  // A new account goes on to pick a username; an existing one goes straight in, whichever
+  // tab (Sign in / Sign up) the user tapped from.
+  const social = () => {
+    if (signup) router.push({ pathname: '/username', params: { name: MOCK_PROVIDER_NAME } });
+    else signIn({ firstName: 'Alex', username: 'alexeats', birthYear: null });
+  };
 
   return (
     <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Reveal order={0} style={[styles.bar, { paddingTop: insets.top + space.sm }]}>
         <View style={styles.side} />
         <ModeSwitch mode={mode} onChange={switchMode} reduceMotion={reduceMotion} />
-        {/* DEV ONLY: skips sign-up with the seeded test account. Stripped from release builds by __DEV__. */}
+        {/* DEV ONLY, stripped from release builds by __DEV__. Sign in: the seeded test account.
+            Sign up: a brand-new empty account, which starts on the invite screen. */}
         {__DEV__ ? (
           <Press
-            onPress={() => signIn({ firstName: 'Alex', username: 'alexeats', birthYear: 2007 })}
-            accessibilityLabel="Skip login (dev)"
+            onPress={() =>
+              signup
+                ? signIn(
+                    { firstName: name.trim() || 'Riley', username: 'newplayer', birthYear: 2007 },
+                    { isNew: true },
+                  )
+                : signIn({ firstName: 'Alex', username: 'alexeats', birthYear: 2007 })
+            }
+            accessibilityLabel={signup ? 'Skip sign-up (dev)' : 'Skip login (dev)'}
             style={[styles.side, styles.skip]}
           >
             <Text style={styles.skipText}>Skip</Text>
@@ -162,6 +182,20 @@ export default function Welcome() {
             fg={colors.surface}
             style={{ marginTop: space.sm }}
           />
+        </Reveal>
+
+        <Reveal order={5}>
+          <Text style={styles.legal}>
+            By continuing you agree to our{' '}
+            <Text style={styles.link} accessibilityRole="link" onPress={() => Linking.openURL(TERMS_URL)}>
+              Terms
+            </Text>{' '}
+            and{' '}
+            <Text style={styles.link} accessibilityRole="link" onPress={() => Linking.openURL(PRIVACY_URL)}>
+              Privacy Policy
+            </Text>
+            .
+          </Text>
         </Reveal>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -336,6 +370,8 @@ const styles = StyleSheet.create({
   or: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginBottom: space.xs },
   rule: { flex: 1, height: STICKER.border, backgroundColor: colors.text, borderRadius: 1 },
   orText: { fontFamily: fonts.medium, fontSize: 14, color: colors.text },
+  legal: { fontFamily: fonts.regular, fontSize: 12, lineHeight: 18, color: colors.textMuted, textAlign: 'center', marginTop: space.lg },
+  link: { fontFamily: fonts.medium, color: colors.text, textDecorationLine: 'underline' },
   ok: {
     width: 24,
     height: 24,

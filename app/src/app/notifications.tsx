@@ -35,6 +35,7 @@ export default function Notifications() {
           {items.map((n, i) => {
             const who = store.profile(n.userId);
             if (!who) return null;
+            const name = store.nameOf(who);
             return (
               <Fragment key={n.id}>
                 {i > 0 ? <Divider inset={72} /> : null}
@@ -42,11 +43,11 @@ export default function Notifications() {
                   onPress={() => open(n)}
                   scaleTo={0.99}
                   style={styles.row}
-                  accessibilityLabel={`${who.firstName} ${n.text}`}
+                  accessibilityLabel={`${name} ${n.text}`}
                 >
-                  <Avatar name={who.firstName} tone={who.avatarTone} size={40} />
+                  <Avatar name={name} tone={who.avatarTone} size={40} />
                   <Text style={[type.body, { flex: 1, color: colors.textMuted }]}>
-                    <Text style={{ fontFamily: fonts.medium, color: colors.text }}>{who.firstName}</Text> {n.text}
+                    <Text style={{ fontFamily: fonts.medium, color: colors.text }}>{name}</Text> {n.text}
                   </Text>
                   <Text style={[type.bodySmall, { fontVariant: ['tabular-nums'] }]}>{time(n.createdAt)}</Text>
                   {!n.read ? <View style={styles.unread} /> : null}

@@ -21,6 +21,36 @@ export type Profile = {
   topChain: string | null;
   /** When total_points was reached; ties go to whoever got there first. */
   reachedAt: string;
+  /**
+   * Days in a row (US Central) with at least one counted visit, ending today or
+   * yesterday. Computed by the server; the app only displays it.
+   */
+  streakDays: number;
+};
+
+/**
+ * What the Everyone board shows about any player: no first name, visits, chains,
+ * times or spend. Mirrors the server's `everyone_leaderboard` function.
+ */
+export type PublicCard = {
+  id: string;
+  username: string;
+  avatarTone: AvatarTone;
+  title: string | null;
+  rank: number;
+  points: number;
+  streak: number;
+  /** Places gained since yesterday's ranks (negative = dropped, 0 = held). */
+  move: number;
+};
+
+export type EveryoneBoard = {
+  /** Top 100 for the period. */
+  top: PublicCard[];
+  /** The viewer's own card, wherever they rank. */
+  me: PublicCard;
+  /** Points the viewer needs to pass the player one rank above, or null at #1. */
+  toPass: number | null;
 };
 
 export type FeedPost =
@@ -78,8 +108,10 @@ export type ParsedReceipt = {
 };
 
 export type ReceiptQuote = {
-  /** One point per dollar, times any active multiplier, rounded to a whole point. */
+  /** One point per counted dollar, times any active multiplier, rounded to a whole point. */
   points: number;
+  /** The part of the order total that earns points: the total, capped at $30. */
+  countedCents: number;
   /** 1 normally; 1.5 on a Power Day, 0.9 the day after losing a rivalry. */
   multiplier: number;
 };

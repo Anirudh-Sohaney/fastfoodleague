@@ -13,6 +13,8 @@ export const colors = {
   onPrimary: '#FFFFFF',
   highlight: '#FFEA93',
   win: '#8DB355',
+  // Rank went up on the board: a darker lettuce so the small arrow text stays readable on cream.
+  moveUp: '#3F7A1E',
   divider: '#EAD9A0',
   camera: '#0D0D0D',
   // Derived tints used sparingly (avatars, tags, locked badges, camera chrome).
@@ -20,6 +22,10 @@ export const colors = {
   lockedBadge: '#F3E3B0',
   lockedIcon: '#9A9A96',
   cameraChrome: 'rgba(255,255,255,0.12)',
+  // Stakes screen: the two halves of the 1v1 split, and the back button on the red half.
+  vsLeft: '#E65747',
+  vsRight: '#1F1A17',
+  chromeOnRed: 'rgba(0,0,0,0.18)',
   cameraText: '#FFFFFF',
   receiptPaper: '#F7F7F4',
   receiptRule: '#D6D6D0',

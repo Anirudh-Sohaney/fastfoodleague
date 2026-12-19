@@ -118,7 +118,7 @@ export function Avatar({
           color: tone === 'ink' || tone === 'primary' ? colors.surface : colors.text,
         }}
       >
-        {name.charAt(0).toUpperCase()}
+        {name.replace(/^@/, '').charAt(0).toUpperCase()}
       </Text>
     </View>
   );

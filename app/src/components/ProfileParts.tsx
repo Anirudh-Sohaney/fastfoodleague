@@ -5,7 +5,8 @@ import type { Badge, BadgeId, Profile } from '@/data/types';
 import { shortDate } from '@/lib/format';
 import { colors, fonts, outline, radius, space, type } from '@/theme/tokens';
 import { STICKER } from './Sticker';
-import { Avatar, Num, ProgressBar, Press, type Icon } from './ui';
+import { StreakAvatar, StreakBadge } from './Streak';
+import { Num, ProgressBar, Press, type Icon } from './ui';
 
 export const badgeIcon: Record<BadgeId, Icon> = {
   'big-spender': Banknote,
@@ -25,7 +26,7 @@ export function ProfileHeader({ profile, onTitlePress }: { profile: Profile; onT
   return (
     <View style={styles.header}>
       <View style={styles.avatarWrap}>
-        <Avatar name={profile.firstName} tone={profile.avatarTone} size={104} />
+        <StreakAvatar name={profile.firstName} tone={profile.avatarTone} size={104} streak={profile.streakDays} animate />
       </View>
       {chip ? (
         onTitlePress ? (
@@ -42,6 +43,9 @@ export function ProfileHeader({ profile, onTitlePress }: { profile: Profile; onT
       ) : null}
       <Text style={[type.display, { marginTop: profile.title ? space.md : space.lg }]}>{profile.firstName}</Text>
       <Text style={type.bodySmall}>@{profile.username}</Text>
+      <View style={styles.streak}>
+        <StreakBadge days={profile.streakDays} size="large" />
+      </View>
     </View>
   );
 }
@@ -157,7 +161,8 @@ const styles = StyleSheet.create({
     paddingVertical: space.md,
   },
   header: { alignItems: 'center', marginBottom: space.xxl },
-  avatarWrap: { borderRadius: 60, padding: 6, backgroundColor: colors.surface },
+  avatarWrap: { borderRadius: 999, padding: 6, backgroundColor: colors.surface },
+  streak: { marginTop: space.sm },
   chipPos: { marginTop: -18 },
   titleChip: {
     flexDirection: 'row',

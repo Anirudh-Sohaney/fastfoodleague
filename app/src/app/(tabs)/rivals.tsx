@@ -3,6 +3,7 @@ import { Plus, Swords, Zap } from 'lucide-react-native';
 import { Fragment } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Screen } from '@/components/Screen';
+import { RivalsTitle } from '@/components/TabTitles';
 import {
   Avatar,
   Button,
@@ -11,12 +12,11 @@ import {
   EmptyState,
   Num,
   Press,
-  ScreenTitle,
   SectionLabel,
   SplitBar,
   Tag,
 } from '@/components/ui';
-import { POWER_DAY, rivalryLength } from '@/data/rules';
+import { POWER_DAY, VISIT_CAP_CENTS, rivalryLength } from '@/data/rules';
 import { ME_ID, useGameplayStore } from '@/data/store';
 import type { Rivalry } from '@/data/types';
 import { dateRange, daysLeft } from '@/lib/format';
@@ -44,9 +44,11 @@ function flipLine(name: string, mine: number, theirs: number) {
   if (mine > theirs) return 'Don’t get comfortable.';
   const need = theirs - mine + 1;
   if (mine === theirs) return 'Next run takes it.';
-  // Points are dollars, so the gap is the size of the order that closes it.
+  // Points are dollars, so the gap is the size of the order that closes it. One order
+  // tops out at the $30 cap, so bigger gaps take more than one run.
   if (need <= 5) return 'Any run flips it.';
-  if (need <= 40) return `One $${need} order flips it.`;
+  if (need * 100 <= VISIT_CAP_CENTS) return `One $${need} order flips it.`;
+  if (need * 100 <= 2 * VISIT_CAP_CENTS) return 'Two big runs flip it.';
   return `${name} is cooking you.`;
 }
 
@@ -60,11 +62,7 @@ export default function Rivals() {
 
   return (
     <Screen>
-      <ScreenTitle
-        right={<Button label="New rivalry" icon={Plus} compact onPress={() => router.push('/rivalry/new')} />}
-      >
-        Rivals
-      </ScreenTitle>
+      <RivalsTitle right={<Button label="New rivalry" icon={Plus} compact onPress={() => router.push('/rivalry/new')} />} />
 
       {active.length === 0 ? (
         <EmptyState
@@ -90,10 +88,10 @@ export default function Rivals() {
               return (
                 <Card key={r.id} style={styles.challenge}>
                   <View style={styles.challengeTop}>
-                    <Avatar name={them.firstName} tone={them.avatarTone} size={44} />
+                    <Avatar name={store.nameOf(them)} tone={them.avatarTone} size={44} />
                     <View style={{ flex: 1 }}>
                       <Text style={[type.body, { color: colors.textMuted }]}>
-                        <Text style={styles.strong}>{them.firstName}</Text> challenged you
+                        <Text style={styles.strong}>{store.nameOf(them)}</Text> challenged you
                       </Text>
                       <Text style={type.bodySmall}>{rivalryLength(r.days)} · winner gets a Power Day</Text>
                     </View>
@@ -122,10 +120,10 @@ export default function Rivals() {
               const them = store.profile(r.opponentId)!;
               return (
                 <Card key={r.id} style={[styles.challenge, styles.challengeTop]}>
-                  <Avatar name={them.firstName} tone={them.avatarTone} size={44} />
+                  <Avatar name={store.nameOf(them)} tone={them.avatarTone} size={44} />
                   <View style={{ flex: 1 }}>
                     <Text style={[type.body, { color: colors.textMuted }]}>
-                      Waiting on <Text style={styles.strong}>{them.firstName}</Text>
+                      Waiting on <Text style={styles.strong}>{store.nameOf(them)}</Text>
                     </Text>
                     <Text style={type.bodySmall}>{rivalryLength(r.days)} · winner gets a Power Day</Text>
                   </View>
@@ -144,18 +142,22 @@ export default function Rivals() {
               const { themId, mine, theirs } = sides(r);
               const them = store.profile(themId);
               const won = r.winnerId === ME_ID;
+              const name = them ? store.nameOf(them) : '';
+              // Only friends have a full profile to open.
+              const isFriend = store.friends.some((f) => f.id === themId);
               return (
                 <Fragment key={r.id}>
                   {i > 0 ? <Divider /> : null}
                   <Press
                     scaleTo={0.99}
+                    disabled={!isFriend}
                     onPress={() => router.push({ pathname: '/friend/[id]', params: { id: themId } })}
                     style={styles.pastRow}
-                    accessibilityLabel={`${won ? 'Won' : 'Lost'} versus ${them?.firstName}, ${mine} to ${theirs}`}
+                    accessibilityLabel={`${won ? 'Won' : 'Lost'} versus ${name}, ${mine} to ${theirs}`}
                   >
                     <Tag label={won ? 'Won' : 'Lost'} fill={won ? colors.win : colors.divider} />
                     <Text style={[type.body, styles.tabular, { flex: 1 }]} numberOfLines={1}>
-                      vs {them?.firstName} · {mine} to {theirs}
+                      vs {name} · {mine} to {theirs}
                     </Text>
                     <Text style={type.bodySmall}>{dateRange(r.startsAt, r.endsAt)}</Text>
                   </Press>
@@ -173,11 +175,13 @@ function ActiveRivalry({ rivalry }: { rivalry: Rivalry }) {
   const store = useGameplayStore();
   const { themId, mine, theirs } = sides(rivalry);
   const them = store.profile(themId)!;
+  const name = store.nameOf(them);
+  const isFriend = store.friends.some((f) => f.id === them.id);
   const me = store.me;
   return (
     <Card style={styles.hero}>
       <View style={styles.heroTop}>
-        <Text style={[type.title, { flex: 1 }]}>{headline(them.firstName, mine, theirs)}</Text>
+        <Text style={[type.title, { flex: 1 }]}>{headline(name, mine, theirs)}</Text>
         <Text style={[type.bodySmall, styles.strong]}>{daysLeft(rivalry.endsAt)}</Text>
       </View>
 
@@ -185,17 +189,17 @@ function ActiveRivalry({ rivalry }: { rivalry: Rivalry }) {
         <Side name="You" initial={me.firstName} tone={me.avatarTone} points={mine} trailing={mine < theirs} />
         <Text style={styles.vs}>vs</Text>
         <Side
-          name={them.firstName}
-          initial={them.firstName}
+          name={name}
+          initial={name}
           tone={them.avatarTone}
           points={theirs}
           trailing={theirs < mine}
-          onPress={() => router.push({ pathname: '/friend/[id]', params: { id: them.id } })}
+          onPress={isFriend ? () => router.push({ pathname: '/friend/[id]', params: { id: them.id } }) : undefined}
         />
       </View>
 
       <SplitBar left={mine} right={theirs} height={14} />
-      <Text style={[type.body, { textAlign: 'center' }]}>{flipLine(them.firstName, mine, theirs)}</Text>
+      <Text style={[type.body, { textAlign: 'center' }]}>{flipLine(name, mine, theirs)}</Text>
 
       <View style={styles.stakes}>
         <Zap size={20} color={colors.highlight} strokeWidth={2} />

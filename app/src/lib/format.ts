@@ -67,3 +67,8 @@ export function groupByDay<T extends { createdAt: string }>(items: T[]) {
   }
   return groups;
 }
+
+/** 1284 → "1,284". */
+export function commas(n: number) {
+  return Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}

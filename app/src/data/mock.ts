@@ -31,6 +31,7 @@ export const seedProfiles: Profile[] = [
     totalSpentCents: 21043,
     topChain: 'Taco Bell',
     reachedAt: at(0, 2, 13),
+    streakDays: 12,
   },
   {
     id: 'u_maya',
@@ -45,6 +46,7 @@ export const seedProfiles: Profile[] = [
     totalSpentCents: 14962,
     topChain: 'Chick-fil-A',
     reachedAt: at(0, 13, 40),
+    streakDays: 3,
   },
   {
     id: 'u_dev',
@@ -59,6 +61,7 @@ export const seedProfiles: Profile[] = [
     totalSpentCents: 11987,
     topChain: "Wendy's",
     reachedAt: at(1, 18, 30),
+    streakDays: 0,
   },
   {
     id: 'u_priya',
@@ -73,6 +76,7 @@ export const seedProfiles: Profile[] = [
     totalSpentCents: 9518,
     topChain: "McDonald's",
     reachedAt: at(1, 20, 5),
+    streakDays: 1,
   },
   {
     id: 'u_sam',
@@ -87,6 +91,7 @@ export const seedProfiles: Profile[] = [
     totalSpentCents: 8471,
     topChain: "Raising Cane's",
     reachedAt: at(1, 12, 15),
+    streakDays: 0,
   },
   {
     id: ME_ID,
@@ -101,6 +106,7 @@ export const seedProfiles: Profile[] = [
     totalSpentCents: 7983,
     topChain: 'Taco Bell',
     reachedAt: at(2, 19, 0),
+    streakDays: 8,
   },
   {
     id: 'u_ava',
@@ -115,6 +121,7 @@ export const seedProfiles: Profile[] = [
     totalSpentCents: 7529,
     topChain: 'Taco Bell',
     reachedAt: at(3, 21, 0),
+    streakDays: 2,
   },
   {
     id: 'u_leo',
@@ -129,6 +136,7 @@ export const seedProfiles: Profile[] = [
     totalSpentCents: 6012,
     topChain: 'Sonic',
     reachedAt: at(4, 17, 0),
+    streakDays: 0,
   },
 ];
 
@@ -147,6 +155,7 @@ export const seedStrangers: Profile[] = [
     totalSpentCents: 0,
     topChain: null,
     reachedAt: day(0),
+    streakDays: 0,
   },
   {
     id: 'u_omar',
@@ -161,6 +170,7 @@ export const seedStrangers: Profile[] = [
     totalSpentCents: 0,
     topChain: null,
     reachedAt: day(0),
+    streakDays: 0,
   },
   {
     id: 'u_jules',
@@ -175,6 +185,7 @@ export const seedStrangers: Profile[] = [
     totalSpentCents: 0,
     topChain: null,
     reachedAt: day(0),
+    streakDays: 0,
   },
 ];
 
@@ -317,3 +328,56 @@ export const seedNotifications: Notification[] = [
     read: true,
   },
 ];
+
+// ---------- Everyone board ----------
+
+// Deterministic so the board looks the same on every reload.
+function prng(seed: number) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const HANDLE_A = ['nugget', 'taco', 'fry', 'baja', 'shake', 'combo', 'drivethru', 'slider', 'burrito', 'crunch',
+  'frosty', 'spicy', 'sauce', 'cheesy', 'biscuit', 'tender', 'supreme', 'melt', 'nacho', 'mcflurry'];
+const HANDLE_B = ['king', 'queen', 'goblin', 'demon', 'fiend', 'boss', 'gremlin', 'enjoyer', 'hunter', 'bandit',
+  'wizard', 'addict', 'legend', 'gang', 'kid', 'lord', 'hoarder', 'menace'];
+const TITLES = ['Drive-Thru Demon', 'Big Spender', 'Baja Blast Addict', 'Loyal Soldier', 'The Tourist'];
+const TONES: Profile['avatarTone'][] = ['primary', 'win', 'highlight', 'soft', 'ink'];
+
+/**
+ * Everyone else on the app (not friends), for the Everyone board. The server only
+ * ever sends public-card fields for these players, so first names aren't known:
+ * `firstName` holds the @handle so shared UI (Report/Block, blocked list) shows that.
+ */
+export const seedEveryone: Profile[] = (() => {
+  const rand = prng(2026);
+  const taken = new Set<string>();
+  return Array.from({ length: 2000 }, (_, i) => {
+    let username = `${HANDLE_A[Math.floor(rand() * HANDLE_A.length)]}${HANDLE_B[Math.floor(rand() * HANDLE_B.length)]}`;
+    if (taken.has(username) || rand() < 0.5) username += Math.floor(rand() * 999);
+    while (taken.has(username)) username += Math.floor(rand() * 9);
+    taken.add(username);
+    const totalPoints = Math.round(900 * rand() ** 4);
+    const weekPoints = Math.round(totalPoints * rand() * 0.3);
+    return {
+      id: `u_e${i}`,
+      username,
+      firstName: `@${username}`,
+      avatarTone: TONES[i % TONES.length],
+      title: rand() < 0.3 ? TITLES[Math.floor(rand() * TITLES.length)] : null,
+      totalPoints,
+      visitCount: 0,
+      weekPoints,
+      weekVisits: 0,
+      totalSpentCents: 0,
+      topChain: null,
+      reachedAt: at(Math.floor(rand() * 30), Math.floor(rand() * 24), Math.floor(rand() * 60)),
+      // Most players have no streak; a few are on a long one.
+      streakDays: rand() < 0.65 ? 0 : Math.round(1 + 30 * rand() ** 3),
+    };
+  });
+})();

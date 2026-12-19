@@ -1,43 +1,120 @@
 import { router } from 'expo-router';
-import { Flame, ReceiptText, Search, UserPlus, type LucideIcon } from 'lucide-react-native';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { LayoutAnimation, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Crown, Flame, Search, Trophy, UserPlus } from 'lucide-react-native';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { LayoutAnimation, StyleSheet, Text, View } from 'react-native';
+import { HallOfShameHeader } from '@/components/HallOfShameHeader';
+import { ReportBlockSheet } from '@/components/ReportBlockSheet';
+import { StreakAvatar, StreakBadge } from '@/components/Streak';
 import { Screen, useTabClearance } from '@/components/Screen';
+import { Segmented } from '@/components/Segmented';
+import { Sheet } from '@/components/Sheet';
 import { STICKER } from '@/components/Sticker';
-import { Avatar, EmptyState, Press, ScreenTitle } from '@/components/ui';
+import { Avatar, Button, Divider, EmptyState, Press } from '@/components/ui';
+import { byPoints, everyoneLeaderboard, periodPoints as pointsFor, rankMoves, type Period } from '@/data/mockServer';
+import { STREAK_FIRE, STREAK_SHOW, VISIT_CAP_CENTS } from '@/data/rules';
 import { ME_ID, useGameplayStore } from '@/data/store';
-import type { Profile } from '@/data/types';
+import type { AvatarTone, PublicCard } from '@/data/types';
+import { commas } from '@/lib/format';
 import { colors, fonts, outline, radius, space, type } from '@/theme/tokens';
 
-type Period = 'week' | 'all';
+type Which = 'friends' | 'everyone';
+const BOARDS: { key: Which; label: string }[] = [
+  { key: 'friends', label: 'Friends' },
+  { key: 'everyone', label: 'Everyone' },
+];
 const PERIODS: { key: Period; label: string }[] = [
   { key: 'week', label: 'This week' },
   { key: 'all', label: 'All time' },
 ];
 
-const pointsFor = (p: Profile, period: Period) => (period === 'week' ? p.weekPoints : p.totalPoints);
-const visitsFor = (p: Profile, period: Period) => (period === 'week' ? p.weekVisits : p.visitCount);
+/** One leaderboard entry, whichever board it's on. */
+type RowData = {
+  id: string;
+  rank: number;
+  /** "Jake" on Friends, "@jakeyb" on Everyone, "You" for the viewer. */
+  label: string;
+  avatarName: string;
+  tone: AvatarTone;
+  points: number;
+  streak: number;
+  /** Places gained since yesterday (negative = dropped). */
+  move: number;
+  isMe: boolean;
+};
 
-function rankProfiles(ps: Profile[], period: Period) {
-  return [...ps].sort(
-    (a, b) => pointsFor(b, period) - pointsFor(a, period) || a.reachedAt.localeCompare(b.reachedAt),
-  );
-}
+const EMPTY = new Set<string>();
+const MAX_VISIT_POINTS = VISIT_CAP_CENTS / 100;
 
-const ROW_H = 84;
-// Floating copy of the user's row: row + vertical padding + outline.
-const PIN_H = ROW_H + 2 * space.xs + 4;
+// Podium order left to right is 2, 1, 3. Each place has its own block height and color.
+const PLACES = [
+  { index: 1, height: 100, fill: colors.fireMustard, ring: colors.fireMustard, avatar: 48 },
+  { index: 0, height: 128, fill: colors.vsLeft, ring: colors.fireOrange, avatar: 64 },
+  { index: 2, height: 82, fill: colors.surface, ring: colors.surface, avatar: 48 },
+] as const;
+
+const ROW_H = 60;
+// Floating "You" card: padding + avatar row + gap + progress bar + outline.
+const PIN_H = 2 * space.md + 44 + space.md - 2 + 10 + 4;
 const PIN_GAP = space.sm;
 const RANK_DURATION = 300;
 
 export default function Board() {
   const store = useGameplayStore();
+  // New users with no friends yet start on Everyone, so nobody opens an empty board.
+  const [which, setWhich] = useState<Which>(store.friends.length ? 'friends' : 'everyone');
   const [period, setPeriod] = useState<Period>('all');
-  const ranked = useMemo(() => rankProfiles(store.profiles, period), [store.profiles, period]);
-  const myIndex = ranked.findIndex((p) => p.id === ME_ID);
+  const [card, setCard] = useState<PublicCard | null>(null);
+  const [reportId, setReportId] = useState<string | null>(null);
 
-  // The user's row offset inside the scroll content: card + list + row.
-  const cardY = useRef<number | null>(null);
+  // The mock only renders the viewer's view, and the viewer always sees their own rank,
+  // so the opt-out set is empty here; the server applies it for everyone else.
+  const everyone = useMemo(
+    () => (which === 'everyone' ? everyoneLeaderboard(store.everyone, store.me, period, EMPTY) : null),
+    [which, store.everyone, store.me, period],
+  );
+  const friendIds = useMemo(() => new Set(store.friends.map((f) => f.id)), [store.friends]);
+
+  const { rows, mine, toPass } = useMemo(() => {
+    if (everyone) {
+      const toRow = (c: PublicCard): RowData => ({
+        id: c.id,
+        rank: c.rank,
+        label: c.id === ME_ID ? 'You' : `@${c.username}`,
+        avatarName: c.username,
+        tone: c.avatarTone,
+        points: c.points,
+        streak: c.streak,
+        move: c.move,
+        isMe: c.id === ME_ID,
+      });
+      return { rows: everyone.top.map(toRow), mine: toRow(everyone.me), toPass: everyone.toPass };
+    }
+    const ranked = [...store.profiles].sort(byPoints(period));
+    const moves = rankMoves(ranked, period);
+    const list = ranked.map((p, i): RowData => ({
+      id: p.id,
+      rank: i + 1,
+      label: p.id === ME_ID ? 'You' : p.firstName,
+      avatarName: p.firstName,
+      tone: p.avatarTone,
+      points: pointsFor(p, period),
+      streak: p.streakDays,
+      move: moves.get(p.id) ?? 0,
+      isMe: p.id === ME_ID,
+    }));
+    const i = list.findIndex((r) => r.isMe);
+    return { rows: list, mine: list[i], toPass: i > 0 ? list[i - 1].points - list[i].points + 1 : null };
+  }, [everyone, store.profiles, period]);
+  const podium = rows.slice(0, 3);
+  const rest = rows.slice(3);
+  const meOnPodium = mine.rank <= 3;
+  const meInList = rows.some((r) => r.isMe);
+  // Blocks stand on the list card; with three players or fewer they get their own base.
+  const hasList = rest.length > 0 || !meInList;
+  const friendsEmpty = which === 'friends' && rows.length <= 1;
+  const invited = store.invitesSent > 0 || store.sentRequests.length > 0;
+
+  // The user's row offset inside the scroll content: list card + row.
   const listY = useRef<number | null>(null);
   const rowY = useRef<number | null>(null);
   const scrollY = useRef(0);
@@ -46,18 +123,16 @@ export default function Board() {
   const [pinned, setPinned] = useState(false);
   const clearance = useTabClearance();
   const recheckPinned = useCallback(() => {
-    const rowTop = cardY.current !== null && listY.current !== null && rowY.current !== null
-      ? cardY.current + listY.current + rowY.current - scrollY.current
-      : null;
-    // Compare with the tab bar itself, not the floating copy's top edge.
-    const next = ranked.length > 1 && myIndex >= 0 && rowTop !== null && sceneH.current > 0
-      && rowTop >= sceneH.current - clearance;
+    const rowTop = listY.current !== null && rowY.current !== null ? listY.current + rowY.current - scrollY.current : null;
+    // On the podium the user is always near the top, so there's nothing to pin.
+    // Compare with the tab bar itself, not the floating card's top edge.
+    const next = !friendsEmpty && !meOnPodium && rowTop !== null && sceneH.current > 0 && rowTop >= sceneH.current - clearance;
     if (next !== pinnedRef.current) {
       pinnedRef.current = next;
       setPinned(next);
     }
-  }, [clearance, myIndex, ranked.length]);
-  useLayoutEffect(recheckPinned, [recheckPinned, period]);
+  }, [clearance, friendsEmpty, meOnPodium]);
+  useLayoutEffect(recheckPinned, [recheckPinned, period, which]);
   const latestRecheck = useRef(recheckPinned);
   useLayoutEffect(() => { latestRecheck.current = recheckPinned; }, [recheckPinned]);
   const animationCheck = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -66,8 +141,8 @@ export default function Board() {
     if (animationCheck.current !== null) clearTimeout(animationCheck.current);
   }, []);
 
-  const choose = (next: Period) => {
-    if (next === period) return;
+  /** Switch period or board; rows glide to their new rank instead of jumping. */
+  const change = (apply: () => void) => {
     const version = ++animationVersion.current;
     const finish = () => {
       if (version !== animationVersion.current) return;
@@ -78,16 +153,37 @@ export default function Board() {
     if (animationCheck.current !== null) clearTimeout(animationCheck.current);
     // Some native renderers omit the completion callback; recheck after two frames too.
     animationCheck.current = setTimeout(finish, RANK_DURATION + 32);
-    // Rows glide to their new rank instead of jumping.
     LayoutAnimation.configureNext({
       duration: RANK_DURATION,
       update: { type: LayoutAnimation.Types.easeInEaseOut },
     }, finish, finish);
-    setPeriod(next);
+    apply();
   };
+  const choosePeriod = (next: Period) => next !== period && change(() => setPeriod(next));
+  const chooseBoard = (next: Which) => next !== which && change(() => setWhich(next));
 
-  const open = (p: Profile) =>
-    p.id === ME_ID ? router.navigate('/you') : router.push({ pathname: '/friend/[id]', params: { id: p.id } });
+  // Friends open their full profile anywhere; strangers only ever get the public card.
+  const open = (r: RowData) => {
+    if (r.isMe) return router.navigate('/you');
+    if (friendIds.has(r.id)) return router.push({ pathname: '/friend/[id]', params: { id: r.id } });
+    const c = everyone?.top.find((x) => x.id === r.id);
+    if (c) setCard(c);
+  };
+  const longPress = (r: RowData) => (r.isMe || friendIds.has(r.id) ? undefined : () => setReportId(r.id));
+
+  const hidden = which === 'everyone' && !store.showOnEveryone;
+  // A visit scores at most $30, so this is the fewest receipts that could pass the next player.
+  const receipts = toPass === null ? 0 : Math.ceil(toPass / MAX_VISIT_POINTS);
+  const myNote = hidden
+    ? 'Hidden from Everyone · only you see this'
+    : toPass === null
+      ? 'You’re on top. Stay there.'
+      : `Log ${receipts} ${receipts === 1 ? 'receipt' : 'receipts'} to climb`;
+  const myNoteSpoken = toPass === null ? myNote : `${toPass} ${toPass === 1 ? 'point' : 'points'} to pass number ${mine.rank - 1}`;
+  const trackMine = (e: { nativeEvent: { layout: { y: number } } }) => {
+    rowY.current = e.nativeEvent.layout.y;
+    recheckPinned();
+  };
 
   return (
     <View style={{ flex: 1 }} onLayout={(e) => { sceneH.current = e.nativeEvent.layout.height; recheckPinned(); }}>
@@ -97,24 +193,30 @@ export default function Board() {
         onContentSizeChange={recheckPinned}
         footerSpace={PIN_H + PIN_GAP}
       >
-        <ScreenTitle>Hall of Shame</ScreenTitle>
+        <HallOfShameHeader />
 
-        {ranked.length <= 1 ? (
-          <EmptyState
-            icon={UserPlus}
-            title="A league of one."
-            action="Invite friends"
-            onPress={() => router.push('/friends')}
-          />
+        <Segmented options={BOARDS} value={which} onChange={chooseBoard} style={styles.switch} />
+
+        {friendsEmpty ? (
+          <View style={{ gap: space.md }}>
+            {/* Copy follows whether they've already sent their link. */}
+            <EmptyState
+              icon={UserPlus}
+              title={invited ? 'Invites sent. Now we wait.' : 'A league of one. Invite people.'}
+              action={invited ? 'Invite more people' : 'Invite people'}
+              onPress={() => router.push('/friends')}
+            />
+            <Button label="See where you rank on Everyone" variant="soft" icon={Trophy} onPress={() => chooseBoard('everyone')} />
+          </View>
         ) : (
-          <View style={styles.card} onLayout={(e) => { cardY.current = e.nativeEvent.layout.y; recheckPinned(); }}>
+          <>
             <View style={styles.chips} accessibilityRole="tablist">
               {PERIODS.map((p) => {
                 const on = period === p.key;
                 return (
                   <Press
                     key={p.key}
-                    onPress={() => choose(p.key)}
+                    onPress={() => choosePeriod(p.key)}
                     accessibilityRole="tab"
                     accessibilityState={{ selected: on }}
                     accessibilityLabel={p.label}
@@ -126,152 +228,348 @@ export default function Board() {
               })}
             </View>
 
-            <View style={styles.list} accessibilityRole="list" onLayout={(e) => { listY.current = e.nativeEvent.layout.y; recheckPinned(); }}>
-              {ranked.map((p, i) => {
-                const isMe = p.id === ME_ID;
-                return (
-                  <View key={p.id} onLayout={isMe ? (e) => {
-                    rowY.current = e.nativeEvent.layout.y;
-                    recheckPinned();
-                  } : undefined}>
-                    <BoardRow profile={p} rank={i + 1} period={period} isMe={isMe} onPress={() => open(p)} />
-                  </View>
+            <View style={styles.podium} accessibilityRole="list">
+              {PLACES.map((place) => {
+                const r = podium[place.index];
+                return r ? (
+                  <PodiumSpot
+                    key={r.id}
+                    row={r}
+                    place={place}
+                    base={!hasList}
+                    onPress={() => open(r)}
+                    onLongPress={longPress(r)}
+                  />
+                ) : (
+                  <View key={place.index} style={styles.spot} />
                 );
               })}
             </View>
 
-            <Press
-              onPress={() => router.push('/friends')}
-              accessibilityLabel="Find your friends"
-              scaleTo={0.98}
-              style={styles.search}
-            >
-              <Search size={20} color={colors.textMuted} strokeWidth={2.25} />
-              <Text style={styles.searchText}>Find your friends</Text>
-            </Press>
-          </View>
+            {hasList ? (
+              <View
+                style={styles.list}
+                accessibilityRole="list"
+                onLayout={(e) => { listY.current = e.nativeEvent.layout.y; recheckPinned(); }}
+              >
+                {rest.map((r, i) => (
+                  <View key={r.id} onLayout={r.isMe ? trackMine : undefined}>
+                    {i > 0 ? <Divider inset={space.lg} /> : null}
+                    <BoardRow row={r} note={r.isMe ? myNote : null} onPress={() => open(r)} onLongPress={longPress(r)} />
+                  </View>
+                ))}
+                {/* Outside the top 100: a gap, then the user's own row at their real rank. */}
+                {!meInList ? (
+                  <Fragment key="mine">
+                    <Text style={styles.gap} accessibilityElementsHidden importantForAccessibility="no">···</Text>
+                    <View onLayout={trackMine}>
+                      <BoardRow row={mine} note={myNote} onPress={() => open(mine)} />
+                    </View>
+                  </Fragment>
+                ) : null}
+              </View>
+            ) : null}
+
+            {which === 'friends' ? (
+              <Press
+                onPress={() => router.push('/friends')}
+                accessibilityLabel="Find your friends"
+                scaleTo={0.98}
+                style={styles.search}
+              >
+                <Search size={20} color={colors.textMuted} strokeWidth={2.25} />
+                <Text style={styles.searchText}>Find your friends</Text>
+              </Press>
+            ) : (
+              <Text style={[type.bodySmall, styles.footnote]}>
+                Everyone on the app. Strangers only see your username, title and points.
+              </Text>
+            )}
+          </>
         )}
       </Screen>
 
       {pinned ? (
-        <View style={[styles.pinned, { bottom: clearance + PIN_GAP }]}>
-          <BoardRow
-            profile={ranked[myIndex]}
-            rank={myIndex + 1}
-            period={period}
-            isMe
-            onPress={() => router.navigate('/you')}
-          />
-        </View>
+        <MyCard
+          row={mine}
+          note={myNote}
+          spoken={myNoteSpoken}
+          progress={toPass === null ? 1 : mine.points / (mine.points + toPass)}
+          onPress={() => open(mine)}
+          style={{ bottom: clearance + PIN_GAP }}
+        />
       ) : null}
+
+      <PublicCardSheet
+        card={card}
+        onClose={() => setCard(null)}
+        onReport={() => {
+          const id = card?.id ?? null;
+          setCard(null);
+          setReportId(id);
+        }}
+      />
+      <ReportBlockSheet userId={reportId} onClose={() => setReportId(null)} />
     </View>
   );
 }
 
-function BoardRow({
-  profile,
-  rank,
-  period,
-  isMe,
+/** Top three stand on blocks: avatar (crowned at #1), name, then the block with rank and points. */
+function PodiumSpot({
+  row,
+  place,
+  base,
   onPress,
+  onLongPress,
 }: {
-  profile: Profile;
-  rank: number;
-  period: Period;
-  isMe: boolean;
+  row: RowData;
+  place: (typeof PLACES)[number];
+  base: boolean;
   onPress: () => void;
+  onLongPress?: () => void;
 }) {
-  const name = isMe ? 'You' : profile.firstName;
-  const pts = pointsFor(profile, period);
-  const visits = visitsFor(profile, period);
+  const first = place.index === 0;
+  const fire = row.streak >= STREAK_FIRE;
   return (
     <Press
       onPress={onPress}
-      scaleTo={0.98}
-      style={[styles.row, isMe && styles.rowMe]}
-      accessibilityLabel={`Rank ${rank}, ${isMe ? 'you' : name}, ${pts} points, ${visits} ${visits === 1 ? 'visit' : 'visits'}`}
+      onLongPress={onLongPress}
+      scaleTo={0.97}
+      style={styles.spot}
+      accessibilityLabel={[
+        `Rank ${row.rank}, ${row.isMe ? 'you' : row.label}, ${row.points} points`,
+        row.streak >= STREAK_SHOW ? `${row.streak}-day streak` : null,
+      ].filter(Boolean).join(', ')}
+      accessibilityHint={onLongPress ? 'Long press to report or block' : undefined}
     >
-      <Avatar name={profile.firstName} tone={profile.avatarTone} size={56} />
-      <View style={styles.rowBody}>
-        <Text style={styles.rowName} numberOfLines={1}>
-          <Text style={rank === 1 ? { color: colors.primary } : null}>{rank}.</Text> {name}
-        </Text>
-        <View style={styles.stats}>
-          <Stat icon={Flame} fill={colors.primary} fg={colors.onPrimary} value={`${pts} pts`} style={styles.statFirst} />
-          <Stat icon={ReceiptText} fill={colors.win} fg={colors.text} value={`${visits} ${visits === 1 ? 'visit' : 'visits'}`} />
+      {first ? (
+        <View style={styles.crown}>
+          <Crown size={34} color={colors.text} fill={colors.fireMustard} strokeWidth={2} />
         </View>
+      ) : null}
+      {/* A fire ring wins over the place ring; the leader's flames move. */}
+      {fire ? (
+        <StreakAvatar name={row.avatarName} tone={row.tone} size={place.avatar} streak={row.streak} animate={first} />
+      ) : (
+        <View style={[styles.ring, { borderColor: place.ring, borderRadius: place.avatar }]}>
+          <Avatar name={row.avatarName} tone={row.tone} size={place.avatar} />
+        </View>
+      )}
+      <Text style={styles.spotName} numberOfLines={1}>{row.label}</Text>
+      <View style={[styles.block, { height: place.height, backgroundColor: place.fill }, base && styles.blockBase]}>
+        <Text style={[styles.place, first && styles.placeFirst]}>{row.rank}</Text>
+        <Text style={styles.blockPts}>{commas(row.points)} pts</Text>
+        {row.streak >= STREAK_SHOW && place.height >= 100 ? (
+          <View style={styles.blockStreak}>
+            <Flame size={12} color={colors.text} fill={colors.fireMustard} strokeWidth={2.25} />
+            <Text style={styles.blockStreakText}>{row.streak} day streak</Text>
+          </View>
+        ) : null}
       </View>
     </Press>
   );
 }
 
-function Stat({
-  icon: Icon,
-  fill,
-  fg,
-  value,
+function BoardRow({
+  row,
+  note,
+  onPress,
+  onLongPress,
+}: {
+  row: RowData;
+  note: string | null;
+  onPress: () => void;
+  onLongPress?: () => void;
+}) {
+  const { rank, label, points, isMe } = row;
+  return (
+    <Press
+      onPress={onPress}
+      onLongPress={onLongPress}
+      scaleTo={0.98}
+      style={[styles.row, isMe && styles.rowMe]}
+      accessibilityLabel={[
+        `Rank ${commas(rank)}, ${isMe ? 'you' : label}, ${points} points`,
+        moveSpoken(row.move),
+        row.streak >= STREAK_SHOW ? `${row.streak}-day streak` : null,
+        note,
+      ].filter(Boolean).join(', ')}
+      accessibilityHint={onLongPress ? 'Long press to report or block' : undefined}
+    >
+      <Text style={styles.rank}>{commas(rank)}</Text>
+      <StreakAvatar name={row.avatarName} tone={row.tone} size={36} streak={row.streak} />
+      <View style={styles.rowBody}>
+        <View style={styles.nameLine}>
+          <Text style={styles.rowName} numberOfLines={1}>{label}</Text>
+          <StreakBadge days={row.streak} />
+        </View>
+        {note ? <Text style={styles.note} numberOfLines={1}>{note}</Text> : null}
+      </View>
+      <Move n={row.move} />
+      <Text style={styles.points}>{commas(points)}</Text>
+    </Press>
+  );
+}
+
+/** Rank change since yesterday: green up, red down, a dash when it held. */
+function Move({ n }: { n: number }) {
+  const up = n > 0;
+  return (
+    <Text
+      style={[styles.move, { color: n === 0 ? colors.textMuted : up ? colors.moveUp : colors.primary }]}
+      accessibilityElementsHidden
+      importantForAccessibility="no"
+    >
+      {n === 0 ? '–' : `${up ? '▲' : '▼'}${Math.abs(n)}`}
+    </Text>
+  );
+}
+
+const moveSpoken = (n: number) => (n === 0 ? null : `${n > 0 ? 'up' : 'down'} ${Math.abs(n)} since yesterday`);
+
+/** The user's own rank, floating over the tab bar when their row is off screen. */
+function MyCard({
+  row,
+  note,
+  spoken,
+  progress,
+  onPress,
   style,
 }: {
-  icon: LucideIcon;
-  fill: string;
-  fg: string;
-  value: string;
-  style?: StyleProp<ViewStyle>;
+  row: RowData;
+  note: string;
+  spoken: string;
+  progress: number;
+  onPress: () => void;
+  style: { bottom: number };
 }) {
   return (
-    <View style={[styles.stat, style]}>
-      <View style={[styles.statIcon, { backgroundColor: fill }]}>
-        <Icon size={13} color={fg} strokeWidth={2.75} />
+    <Press
+      onPress={onPress}
+      scaleTo={0.98}
+      style={[styles.pinned, style]}
+      accessibilityLabel={`Your rank, ${commas(row.rank)}, ${row.points} points. ${spoken}`}
+    >
+      <View style={styles.pinnedTop}>
+        <StreakAvatar name={row.avatarName} tone={row.tone} size={44} streak={row.streak} />
+        <View style={styles.rowBody}>
+          <Text style={styles.pinnedRank} numberOfLines={1}>#{commas(row.rank)} · You</Text>
+          <Text style={styles.note} numberOfLines={1}>{note}</Text>
+        </View>
+        <Text style={styles.pinnedPoints}>{commas(row.points)}</Text>
       </View>
-      <Text style={styles.statText}>{value}</Text>
-    </View>
+      {/* Progress toward the player one rank up; a sliver shows even at zero. */}
+      <View style={styles.track}>
+        <View style={[styles.fill, { width: `${Math.max(4, Math.min(100, progress * 100))}%` }]} />
+      </View>
+    </Press>
+  );
+}
+
+/** All a stranger gets: avatar, username, title, rank and points. No profile behind it. */
+function PublicCardSheet({ card, onClose, onReport }: { card: PublicCard | null; onClose: () => void; onReport: () => void }) {
+  // Keep the last card while the sheet animates out.
+  const [shown, setShown] = useState(card);
+  if (card && card !== shown) setShown(card);
+  return (
+    <Sheet visible={!!card} onClose={onClose}>
+      {shown ? (
+        <View style={styles.cardSheet}>
+          <StreakAvatar name={shown.username} tone={shown.avatarTone} size={88} streak={shown.streak} animate />
+          <Text style={type.display}>@{shown.username}</Text>
+          <StreakBadge days={shown.streak} size="large" />
+          {shown.title ? (
+            <View style={styles.titleChip}>
+              <Text style={styles.titleChipText}>{shown.title}</Text>
+            </View>
+          ) : null}
+          <Text style={[type.bodyStrong, styles.cardStats]}>
+            #{commas(shown.rank)} · {commas(shown.points)} pts
+          </Text>
+          <Button label="Report or block" variant="soft" onPress={onReport} style={{ alignSelf: 'stretch' }} />
+        </View>
+      ) : null}
+    </Sheet>
   );
 }
 
 const styles = StyleSheet.create({
-  card: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.hero,
-    ...outline,
-    paddingTop: space.xl,
-    paddingBottom: space.lg,
-    paddingHorizontal: space.md,
-  },
-  chips: { flexDirection: 'row', gap: space.sm, paddingHorizontal: space.sm, marginBottom: space.md },
+  switch: { marginBottom: space.lg },
+  chips: { flexDirection: 'row', gap: space.sm, marginBottom: space.lg },
   chip: {
     minHeight: 40,
     paddingHorizontal: space.lg,
     borderRadius: radius.pill,
     justifyContent: 'center',
-    backgroundColor: colors.bg,
+    backgroundColor: colors.surfaceSoft,
   },
   chipOn: { backgroundColor: colors.text },
-  list: { gap: space.xs },
+
+  podium: { flexDirection: 'row', alignItems: 'flex-end', gap: space.xs },
+  spot: { flex: 1, alignItems: 'center' },
+  crown: { marginBottom: -6, zIndex: 1 },
+  ring: { borderWidth: 4, padding: 0 },
+  spotName: {
+    fontFamily: fonts.medium,
+    fontSize: 12,
+    lineHeight: 16,
+    color: colors.text,
+    marginTop: space.xs + 2,
+    marginBottom: space.xs + 2,
+    maxWidth: '100%',
+  },
+  block: {
+    alignSelf: 'stretch',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+    borderWidth: 2,
+    borderBottomWidth: 0,
+    borderColor: colors.text,
+    borderTopLeftRadius: radius.cardSm,
+    borderTopRightRadius: radius.cardSm,
+  },
+  blockBase: { borderBottomWidth: 2 },
+  place: { fontFamily: fonts.heading, fontSize: 40, lineHeight: 44, letterSpacing: -2, color: colors.text },
+  placeFirst: { fontSize: 56, lineHeight: 58 },
+  blockPts: { fontFamily: fonts.heading, fontSize: 13, lineHeight: 16, color: colors.text, fontVariant: ['tabular-nums'] },
+  blockStreak: { flexDirection: 'row', alignItems: 'center', gap: 3, marginTop: 2 },
+  blockStreakText: { fontFamily: fonts.medium, fontSize: 11, lineHeight: 14, color: colors.text },
+
+  list: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.cardSm,
+    // Tighter top corners so the outer blocks sit flush on the edge.
+    borderTopLeftRadius: space.sm,
+    borderTopRightRadius: space.sm,
+    ...outline,
+    overflow: 'hidden',
+  },
+  gap: { ...type.bodySmall, textAlign: 'center', letterSpacing: 4, paddingVertical: space.xs },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.md + 2,
+    gap: space.md,
     minHeight: ROW_H,
-    paddingHorizontal: space.sm,
-    paddingVertical: space.md,
-    borderRadius: radius.cardSm,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.sm,
   },
   rowMe: { backgroundColor: colors.surfaceSoft },
-  rowBody: { flex: 1, gap: space.xs + 2 },
-  rowName: { fontFamily: fonts.heading, fontSize: 17, lineHeight: 22, letterSpacing: -0.3, color: colors.text },
-  stats: { flexDirection: 'row', gap: space.md, flexWrap: 'wrap' },
-  // Fixed width so the visits stat lines up as a column, as in a table.
-  statFirst: { minWidth: 100 },
-  stat: { flexDirection: 'row', alignItems: 'center', gap: space.sm - 2 },
-  statIcon: { width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
-  statText: { fontFamily: fonts.regular, fontSize: 14, lineHeight: 20, color: colors.text, fontVariant: ['tabular-nums'] },
+  rank: { width: 32, fontFamily: fonts.heading, fontSize: 16, color: colors.text, fontVariant: ['tabular-nums'] },
+  rowBody: { flex: 1, gap: 2 },
+  nameLine: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  rowName: { flexShrink: 1, fontFamily: fonts.medium, fontSize: 15, lineHeight: 20, color: colors.text },
+  note: { fontFamily: fonts.regular, fontSize: 13, lineHeight: 18, color: colors.textMuted },
+  move: { minWidth: 30, textAlign: 'right', fontFamily: fonts.medium, fontSize: 12, fontVariant: ['tabular-nums'] },
+  points: { minWidth: 44, textAlign: 'right', fontFamily: fonts.heading, fontSize: 16, color: colors.text, fontVariant: ['tabular-nums'] },
+
+  footnote: { textAlign: 'center', marginTop: space.lg, marginHorizontal: space.lg },
   search: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.sm + 2,
     minHeight: 52,
     marginTop: space.lg,
-    marginHorizontal: space.sm,
     paddingHorizontal: space.lg,
     borderRadius: radius.pill,
     borderWidth: STICKER.border,
@@ -279,15 +577,27 @@ const styles = StyleSheet.create({
     backgroundColor: colors.bg,
   },
   searchText: { fontFamily: fonts.regular, fontSize: 15, color: colors.textMuted },
+
   pinned: {
     position: 'absolute',
-    // Same edges as the board card, so the row lines up with the list.
     left: space.screen,
     right: space.screen,
-    paddingHorizontal: space.md,
-    paddingVertical: space.xs,
-    borderRadius: radius.hero,
-    backgroundColor: colors.surface,
+    height: PIN_H,
+    gap: space.md - 2,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.md,
+    borderRadius: radius.card,
+    backgroundColor: colors.surfaceSoft,
     ...outline,
   },
+  pinnedTop: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  pinnedRank: { fontFamily: fonts.heading, fontSize: 16, lineHeight: 20, color: colors.text },
+  pinnedPoints: { fontFamily: fonts.heading, fontSize: 18, color: colors.text, fontVariant: ['tabular-nums'] },
+  track: { height: 10, borderRadius: 5, backgroundColor: colors.surface, borderWidth: 1.5, borderColor: colors.text, overflow: 'hidden' },
+  fill: { height: '100%', backgroundColor: colors.primary },
+
+  cardSheet: { alignItems: 'center', gap: space.md, paddingBottom: space.sm },
+  cardStats: { fontVariant: ['tabular-nums'] },
+  titleChip: { borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: space.xs + 2, backgroundColor: colors.highlight, ...outline },
+  titleChipText: { ...type.chip },
 });

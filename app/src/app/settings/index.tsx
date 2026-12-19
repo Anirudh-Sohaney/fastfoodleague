@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import {
   Ban,
   Bell,
+  BellOff,
   ChevronRight,
   Clock,
   FileText,
@@ -9,9 +10,10 @@ import {
   ShieldCheck,
   Swords,
   Trash2,
+  Trophy,
   Users,
 } from 'lucide-react-native';
-import { Fragment, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { Linking, StyleSheet, Switch, Text, View } from 'react-native';
 import { Field } from '@/components/Field';
 import { Sheet } from '@/components/Sheet';
@@ -20,6 +22,8 @@ import { Button, Card, Divider, Press, SectionLabel, type Icon } from '@/compone
 import { useStore } from '@/data/store';
 import { clock } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
+import { PRIVACY_URL, TERMS_URL } from '@/lib/links';
+import { reminderPermission, syncReminder, type ReminderPermission } from '@/lib/reminder';
 import { colors, fonts, outline, radius, space, type } from '@/theme/tokens';
 
 const TIMES: [number, number][] = [
@@ -38,6 +42,18 @@ export default function Settings() {
   const [timeSheet, setTimeSheet] = useState(false);
   const [deleteSheet, setDeleteSheet] = useState(false);
   const [confirm, setConfirm] = useState('');
+  const [permission, setPermission] = useState<ReminderPermission>('undetermined');
+
+  useEffect(() => {
+    reminderPermission().then(setPermission);
+  }, []);
+
+  const toggleReminder = async (enabled: boolean) => {
+    const next = { ...store.reminder, enabled };
+    store.setReminder(next);
+    // Turning it on is a clear yes, so this is an allowed moment to ask.
+    if (enabled) setPermission(await syncReminder(next, true));
+  };
 
   return (
     <StackScreen title="Settings">
@@ -46,13 +62,18 @@ export default function Settings() {
         <Row icon={Bell} label="Remind me to log">
           <Toggle
             value={store.reminder.enabled}
-            onChange={(v) => store.setReminder({ ...store.reminder, enabled: v })}
+            onChange={toggleReminder}
             label="Daily reminder"
           />
         </Row>
         {store.reminder.enabled ? (
           <Row icon={Clock} label="Time" onPress={() => setTimeSheet(true)}>
             <Text style={[type.bodySmall, styles.value]}>{clock(store.reminder.hour, store.reminder.minute)}</Text>
+            <ChevronRight size={20} color={colors.textMuted} />
+          </Row>
+        ) : null}
+        {store.reminder.enabled && permission === 'denied' ? (
+          <Row icon={BellOff} label="Allow notifications" onPress={() => Linking.openSettings()}>
             <ChevronRight size={20} color={colors.textMuted} />
           </Row>
         ) : null}
@@ -78,6 +99,13 @@ export default function Settings() {
 
       <SectionLabel>Privacy</SectionLabel>
       <Group>
+        <Row icon={Trophy} label="Show me on Everyone">
+          <Toggle
+            value={store.showOnEveryone}
+            onChange={store.setShowOnEveryone}
+            label="Show me on the Everyone leaderboard"
+          />
+        </Row>
         <Row icon={Ban} label="Blocked users" onPress={() => router.push('/settings/blocked')}>
           {store.blocked.length ? <Text style={[type.bodySmall, styles.value]}>{store.blocked.length}</Text> : null}
           <ChevronRight size={20} color={colors.textMuted} />
@@ -85,11 +113,11 @@ export default function Settings() {
         <Row
           icon={ShieldCheck}
           label="Privacy policy"
-          onPress={() => Linking.openURL('https://fastfoodleague.live/privacy')}
+          onPress={() => Linking.openURL(PRIVACY_URL)}
         >
           <ChevronRight size={20} color={colors.textMuted} />
         </Row>
-        <Row icon={FileText} label="Terms" onPress={() => Linking.openURL('https://fastfoodleague.live/terms')}>
+        <Row icon={FileText} label="Terms" onPress={() => Linking.openURL(TERMS_URL)}>
           <ChevronRight size={20} color={colors.textMuted} />
         </Row>
       </Group>
