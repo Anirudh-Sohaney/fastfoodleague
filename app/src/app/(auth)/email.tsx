@@ -39,7 +39,7 @@ export default function Email() {
     if (!supabaseConfigured) return setSent(true);
     setBusy(true);
     setError(null);
-    const res = await sendCode(address, mode);
+    const res = await sendCode(address, mode, params.name);
     setBusy(false);
     if (res.ok) setSent(true);
     else setError(res.message);
@@ -50,7 +50,7 @@ export default function Email() {
     setResent(false);
     if (!supabaseConfigured) return;
     setBusy(true);
-    const res = await sendCode(address, mode);
+    const res = await sendCode(address, mode, params.name);
     setBusy(false);
     if (res.ok) {
       setError(null);
@@ -104,7 +104,7 @@ export default function Email() {
       {sent ? (
         <>
           <Text style={[type.bodySmall, { marginTop: -space.md, marginBottom: space.xl }]}>
-            Enter the {CODE_LENGTH}-digit code sent to {address}.
+            Enter the {CODE_LENGTH}-digit code sent to {address}, or open the email on this phone and tap the link.
           </Text>
           <Field
             label="Code"

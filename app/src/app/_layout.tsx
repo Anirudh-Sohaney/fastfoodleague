@@ -50,6 +50,8 @@ function RootStack() {
         <Stack.Protected guard={false}>
           <Stack.Screen name="index" />
         </Stack.Protected>
+        {/* The email sign-in link lands here whether or not the user is signed in yet. */}
+        <Stack.Screen name="auth" options={{ animation: 'fade' }} />
         <Stack.Protected guard={!session.signedIn}>
           <Stack.Screen name="(auth)" options={{ animation: 'fade' }} />
         </Stack.Protected>

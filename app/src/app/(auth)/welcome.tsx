@@ -94,7 +94,7 @@ export default function Welcome() {
     if (!supabaseConfigured) return router.push(next);
     setSending(true);
     setEmailError(null);
-    const res = await sendCode(address, mode);
+    const res = await sendCode(address, mode, name.trim());
     setSending(false);
     if (res.ok) router.push(next);
     else setEmailError(res.message);

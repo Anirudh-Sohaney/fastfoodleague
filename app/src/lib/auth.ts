@@ -1,6 +1,7 @@
 // Supabase Auth and profile calls for the sign-in flow. Screens show the messages returned here;
 // none of them reveal anything a server check found beyond what the user can fix.
 import { FunctionsHttpError, isAuthApiError } from '@supabase/supabase-js';
+import * as Linking from 'expo-linking';
 import { supabase } from './supabase';
 import type { Database } from './database.types';
 
@@ -18,10 +19,21 @@ function authMessage(e: unknown, fallback: string): string {
 }
 
 /** Email a 6-digit code. Sign-in never creates an account; sign-up does. */
-export async function sendCode(email: string, mode: 'signin' | 'signup'): Promise<Result> {
+// Where the sign-in link in the email lands: this app (exp://… in Expo Go, fastfoodleague://… in builds).
+export const AUTH_REDIRECT = Linking.createURL('auth');
+
+/**
+ * Email a sign-in code (and link). Sign-in never creates an account; sign-up does, and keeps the
+ * first name so the username step can prefill it if the user comes back through the link.
+ */
+export async function sendCode(email: string, mode: 'signin' | 'signup', firstName?: string): Promise<Result> {
   const { error } = await supabase.auth.signInWithOtp({
     email,
-    options: { shouldCreateUser: mode === 'signup' },
+    options: {
+      shouldCreateUser: mode === 'signup',
+      emailRedirectTo: AUTH_REDIRECT,
+      data: mode === 'signup' && firstName ? { first_name: firstName } : undefined,
+    },
   });
   if (!error) return { ok: true };
   if (mode === 'signin' && isAuthApiError(error) && (error.code === 'otp_disabled' || error.status === 422)) {
@@ -87,4 +99,26 @@ export async function deleteAccount(): Promise<boolean> {
 
 export async function signOut() {
   await supabase.auth.signOut();
+}
+
+/** Sign in from the email link's redirect (tokens arrive in the URL fragment). */
+export async function sessionFromUrl(url: string): Promise<Result> {
+  const raw = url.includes('#') ? url.split('#')[1] : (url.split('?')[1] ?? '');
+  const params = new URLSearchParams(raw);
+  const err = params.get('error_description') ?? params.get('error');
+  if (err) {
+    return { ok: false, message: /expired|invalid/i.test(err) ? 'That link expired. Request a new code.' : 'That link didn’t work.' };
+  }
+  const access_token = params.get('access_token');
+  const refresh_token = params.get('refresh_token');
+  if (!access_token || !refresh_token) return { ok: false, message: 'That link didn’t work.' };
+  const { error } = await supabase.auth.setSession({ access_token, refresh_token });
+  return error ? { ok: false, message: authMessage(error, 'That link didn’t work.') } : { ok: true };
+}
+
+/** First name given at sign-up, kept on the auth user until the profile exists. */
+export async function pendingFirstName(): Promise<string> {
+  const { data } = await supabase.auth.getSession();
+  const name = data.session?.user.user_metadata?.first_name;
+  return typeof name === 'string' ? name : '';
 }

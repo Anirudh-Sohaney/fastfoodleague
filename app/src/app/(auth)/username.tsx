@@ -7,7 +7,7 @@ import { StackScreen } from '@/components/StackScreen';
 import { Button, Press } from '@/components/ui';
 import { seedProfiles, seedStrangers } from '@/data/mock';
 import { useStore } from '@/data/store';
-import { saveProfile, usernameAvailable } from '@/lib/auth';
+import { pendingFirstName, saveProfile, usernameAvailable } from '@/lib/auth';
 import { haptic } from '@/lib/haptics';
 import { supabaseConfigured } from '@/lib/supabase';
 import { colors, fonts, radius, space, type } from '@/theme/tokens';
@@ -40,7 +40,14 @@ export default function Username() {
   const nameError = serverError?.field === 'name' ? serverError.message : null;
   const ok = name.trim().length > 0 && username.length > 0 && !problem && !busy;
 
-  // Live availability, a moment after typing stops.
+  // Coming back through the email link (or after a relaunch) loses the route params; use the
+  // first name saved at sign-up instead.
+  useEffect(() => {
+    if (!supabaseConfigured || given) return;
+    pendingFirstName().then((n) => n && setName((cur) => cur || n));
+  }, [given]);
+
+    // Live availability, a moment after typing stops.
   useEffect(() => {
     if (!supabaseConfigured || !username || check(username) || username in taken) return;
     const t = setTimeout(() => {
