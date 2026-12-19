@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { Check, Settings, UserPlus } from 'lucide-react-native';
+import { Check, Settings, UserPlus } from '@/components/icons';
 import { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { BadgeGrid, ProfileHeader, StatStrip, badgeIcon } from '@/components/ProfileParts';

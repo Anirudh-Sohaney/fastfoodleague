@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { BellOff } from 'lucide-react-native';
+import { BellOff } from '@/components/icons';
 import { Fragment, useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { StackScreen } from '@/components/StackScreen';

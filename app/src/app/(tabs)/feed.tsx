@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { Bell, Trophy, UserPlus } from 'lucide-react-native';
+import { Bell, Trophy, UserPlus } from '@/components/icons';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { FlatList, StyleSheet, Text, View, type ListRenderItem } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Banknote, ChevronDown, Crown, CupSoda, Globe, Shield } from 'lucide-react-native';
+import { Banknote, ChevronDown, Crown, CupSoda, Globe, Shield } from '@/components/icons';
 import { StyleSheet, Text, View } from 'react-native';
 import type { Badge, BadgeId, Profile } from '@/data/types';
 import { shortDate } from '@/lib/format';

@@ -1,6 +1,6 @@
 import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
-import { Check, Copy, Search, Share2, UserPlus, X } from 'lucide-react-native';
+import { Check, Copy, Search, Share2, UserPlus, X } from '@/components/icons';
 import { Fragment, useState } from 'react';
 import { Share, StyleSheet, Text, View } from 'react-native';
 import { Field } from './Field';

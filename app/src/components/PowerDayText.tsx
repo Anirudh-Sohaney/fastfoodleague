@@ -2,7 +2,7 @@ import MaskedViewLib from '@react-native-masked-view/masked-view';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useIsFocused } from 'expo-router';
 import type { LucideProps } from 'lucide-react-native';
-import { Zap } from 'lucide-react-native';
+import { Zap } from '@/components/icons';
 import { useCallback, useEffect, useRef, useState, type ComponentType, type ReactElement, type ReactNode } from 'react';
 import { StyleSheet, Text, View, type LayoutChangeEvent, type StyleProp, type TextStyle } from 'react-native';
 import Animated, {

@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { Ellipsis, Swords } from 'lucide-react-native';
+import { Ellipsis, Swords } from '@/components/icons';
 import { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { ProfileHeader, StatStrip, StatTile } from '@/components/ProfileParts';

@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { Crown, Flame, Search, Trophy, UserPlus } from 'lucide-react-native';
+import { Crown, Flame, Search, Trophy, UserPlus } from '@/components/icons';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { LayoutAnimation, StyleSheet, Text, View } from 'react-native';
 import { HallOfShameHeader } from '@/components/HallOfShameHeader';

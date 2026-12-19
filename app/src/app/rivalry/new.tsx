@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { Check, Search, Shuffle, Trophy, UserPlus } from 'lucide-react-native';
+import { Check, Search, Shuffle, Trophy, UserPlus } from '@/components/icons';
 import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, {

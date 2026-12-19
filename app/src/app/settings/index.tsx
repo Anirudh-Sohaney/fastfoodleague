@@ -12,7 +12,7 @@ import {
   Trash2,
   Trophy,
   Users,
-} from 'lucide-react-native';
+} from '@/components/icons';
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { Linking, StyleSheet, Switch, Text, View } from 'react-native';
 import { Field } from '@/components/Field';

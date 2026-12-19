@@ -1,4 +1,4 @@
-import { Ban, Flag, UserMinus } from 'lucide-react-native';
+import { Ban, Flag, UserMinus } from '@/components/icons';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { useGameplayStore } from '@/data/store';
