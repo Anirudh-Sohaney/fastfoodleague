@@ -16,7 +16,7 @@ import {
   SplitBar,
   Tag,
 } from '@/components/ui';
-import { POWER_DAY, VISIT_CAP_CENTS, rivalryLength } from '@/data/rules';
+import { POWER_DAY, VISIT_CAP_CENTS, rivalryLength, rivalryLockText } from '@/data/rules';
 import { ME_ID, useGameplayStore } from '@/data/store';
 import type { Rivalry } from '@/data/types';
 import { dateRange, daysLeft } from '@/lib/format';
@@ -59,18 +59,29 @@ export default function Rivals() {
   const incoming = mineAll.filter((r) => r.status === 'pending' && r.opponentId === ME_ID);
   const outgoing = mineAll.filter((r) => r.status === 'pending' && r.challengerId === ME_ID);
   const past = mineAll.filter((r) => r.status === 'done').sort((a, b) => b.endsAt.localeCompare(a.endsAt));
+  // One rivalry at a time (see rivalryLock). A challenge you sent still lets you accept one.
+  const lock = store.rivalryLock;
+  const lockRival = lock && lock.reason !== 'cooldown' ? store.profile(lock.rivalId) : undefined;
+  const lockText = lock ? rivalryLockText(lock, lockRival ? store.nameOf(lockRival) : undefined) : null;
+  const canAccept = !lock || lock.reason === 'outgoing';
 
   return (
     <Screen>
-      <RivalsTitle right={<Button label="New rivalry" icon={Plus} compact onPress={() => router.push('/rivalry/new')} />} />
+      <RivalsTitle
+        right={lock ? undefined : <Button label="New rivalry" icon={Plus} compact onPress={() => router.push('/rivalry/new')} />}
+      />
 
       {active.length === 0 ? (
-        <EmptyState
-          icon={Swords}
-          title="No enemies yet."
-          action="Start your first rivalry"
-          onPress={() => router.push('/rivalry/new')}
-        />
+        lock ? (
+          <EmptyState icon={Swords} title="No rivalry running." note={lockText ?? undefined} />
+        ) : (
+          <EmptyState
+            icon={Swords}
+            title={past.length ? 'No rivalry running.' : 'No enemies yet.'}
+            action={past.length ? 'Start a rivalry' : 'Start your first rivalry'}
+            onPress={() => router.push('/rivalry/new')}
+          />
+        )
       ) : (
         <View style={{ gap: space.lg }}>
           {active.map((r) => (
@@ -107,12 +118,14 @@ export default function Rivals() {
                       label="Accept"
                       variant="win"
                       style={{ flex: 1 }}
+                      disabled={!canAccept}
                       onPress={() => {
                         haptic.success();
                         store.respondToRivalry(r.id, true);
                       }}
                     />
                   </View>
+                  {canAccept ? null : <Text style={type.bodySmall}>{lockText}</Text>}
                 </Card>
               );
             })}
@@ -127,6 +140,12 @@ export default function Rivals() {
                     </Text>
                     <Text style={type.bodySmall}>{rivalryLength(r.days)} · winner gets a Power Day</Text>
                   </View>
+                  <Button
+                    label="Cancel"
+                    variant="soft"
+                    compact
+                    onPress={() => store.respondToRivalry(r.id, false)}
+                  />
                 </Card>
               );
             })}

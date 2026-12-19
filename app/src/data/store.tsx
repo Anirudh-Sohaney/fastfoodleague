@@ -13,6 +13,7 @@ import {
   seedStats,
   seedStrangers,
 } from './mock';
+import { rivalryLock, type RivalryLock } from './rules';
 import type { FeedPost, ParsedReceipt, Profile, ReceiptQuote, Rivalry } from './types';
 
 // In-memory app state. Every action here maps to a Supabase query or Edge
@@ -80,6 +81,8 @@ type Store = {
   /** Load the real profile after sign-up or sign-in. */
   refreshProfile: (opts?: { isNew?: boolean }) => Promise<'signedIn' | 'needsProfile' | 'error'>;
   logReceipt: (r: ParsedReceipt, q: ReceiptQuote) => void;
+  /** Why you can't start or accept a rivalry right now (one rivalry at a time), or null. */
+  rivalryLock: RivalryLock | null;
   respondToRivalry: (id: string, accept: boolean) => void;
   createRivalry: (opponentId: string, days: number) => void;
   sendFriendRequest: (id: string) => void;
@@ -150,6 +153,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     ? !blockedIds.includes(p.winnerId) && !blockedIds.includes(p.loserId)
     : !blockedIds.includes(p.userId)), [feed, blockedIds]);
   const visibleRivalries = useMemo(() => rivalries.filter((r) => !blockedIds.includes(r.challengerId) && !blockedIds.includes(r.opponentId)), [rivalries, blockedIds]);
+  // Recomputed when rivalries change; a Power Day lock that runs out mid-session clears on the next change.
+  const myRivalryLock = useMemo(() => rivalryLock(rivalries, ME_ID), [rivalries]);
   const visibleNotifications = useMemo(() => notifications.filter((n) => !blockedIds.includes(n.userId)), [notifications, blockedIds]);
   const incomingRequests = useMemo(() => seedStrangers.filter((p) => incomingIds.includes(p.id) && !blockedIds.includes(p.id)), [incomingIds, blockedIds]);
   const everyone = useMemo(
@@ -258,23 +263,32 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }),
       );
     },
+    // Accepting starts the clock and cancels every other pending challenge either player is in.
+    // The server refuses it while either player is locked (see rivalryLock).
     respondToRivalry: (id, accept) =>
-      setRivalries((rs) =>
-        accept
-          ? rs.map((r) =>
-              r.id === id
-                ? {
-                    ...r,
-                    status: 'active' as const,
-                    startsAt: new Date().toISOString(),
-                    endsAt: new Date(Date.now() + r.days * 864e5).toISOString(),
-                  }
-                : r,
-            )
-          : rs.filter((r) => r.id !== id),
-      ),
+      setRivalries((rs) => {
+        const target = rs.find((r) => r.id === id && r.status === 'pending');
+        if (!target) return rs;
+        if (!accept) return rs.filter((r) => r.id !== id);
+        const lock = rivalryLock(rs, ME_ID);
+        if (lock && lock.reason !== 'outgoing') return rs;
+        const players = [target.challengerId, target.opponentId];
+        return rs
+          .filter((r) => r.id === id || r.status !== 'pending'
+            || (!players.includes(r.challengerId) && !players.includes(r.opponentId)))
+          .map((r) =>
+            r.id === id
+              ? {
+                  ...r,
+                  status: 'active' as const,
+                  startsAt: new Date().toISOString(),
+                  endsAt: new Date(Date.now() + r.days * 864e5).toISOString(),
+                }
+              : r,
+          );
+      }),
     createRivalry: (opponentId, days) =>
-      setRivalries((rs) => [
+      setRivalries((rs) => rivalryLock(rs, ME_ID) ? rs : [
         ...rs,
         {
           id: `r_${Date.now()}`,
@@ -396,10 +410,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const gameplay = useMemo<GameplayStore>(() => ({
     session, me, profiles: visibleProfiles, friends, strangers, feed: visibleFeed,
-    rivalries: visibleRivalries, badges, stats, sentRequests,
+    rivalries: visibleRivalries, rivalryLock: myRivalryLock, badges, stats, sentRequests,
     incomingRequests, blocked, profile, nameOf, everyone, showOnEveryone, invitesSent, ...actions,
     auth: authState, refreshProfile,
-  }), [session, me, visibleProfiles, friends, strangers, visibleFeed, visibleRivalries, badges,
+  }), [session, me, visibleProfiles, friends, strangers, visibleFeed, visibleRivalries, myRivalryLock, badges,
     stats, sentRequests, incomingRequests, blocked, profile, nameOf, everyone, showOnEveryone, invitesSent, actions,
     authState, refreshProfile]);
   const value = useMemo<Store>(() => ({

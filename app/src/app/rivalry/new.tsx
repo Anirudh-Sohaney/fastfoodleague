@@ -17,7 +17,7 @@ import { Segmented } from '@/components/Segmented';
 import { StackScreen } from '@/components/StackScreen';
 import { Avatar, Button, Card, Divider, Press, SectionLabel } from '@/components/ui';
 import { Versus } from '@/components/Versus';
-import { DEFAULT_RIVALRY_DAYS, RIVALRY_LENGTHS, STRANGER_CHALLENGES_MAX, rivalryLength } from '@/data/rules';
+import { DEFAULT_RIVALRY_DAYS, RIVALRY_LENGTHS, rivalryLength, rivalryLockText } from '@/data/rules';
 import { ME_ID, useGameplayStore } from '@/data/store';
 import type { AvatarTone, Rivalry } from '@/data/types';
 import { commas } from '@/lib/format';
@@ -63,16 +63,16 @@ export default function NewRivalry() {
   const [q, setQ] = useState('');
   const query = q.trim().toLowerCase().replace(/^@/, '');
 
-  // One live rivalry per pair.
+  // One rivalry at a time. Read once on open: sending the challenge sets a lock of its own
+  // while this flow is still on screen.
+  const [lockAtOpen] = useState(() => store.rivalryLock);
+  // Players who already challenged you: answer theirs on Rivals instead (one live rivalry per pair).
   const live = useMemo(
     () => store.rivalries.filter((r) => r.status !== 'done' && (r.challengerId === ME_ID || r.opponentId === ME_ID)),
     [store.rivalries],
   );
   const busy = useMemo(() => new Set(live.map((r) => (r.challengerId === ME_ID ? r.opponentId : r.challengerId))), [live]);
   const friendIds = useMemo(() => new Set(store.friends.map((p) => p.id)), [store.friends]);
-  // Open challenges you sent to non-friends; the server enforces the same cap.
-  const atCap = live.filter((r) => r.status === 'pending' && r.challengerId === ME_ID && !friendIds.has(r.opponentId)).length
-    >= STRANGER_CHALLENGES_MAX;
   // Anyone on Everyone who isn't you or a friend. Hidden and blocked players are already out.
   const others = useMemo(
     () => store.everyone.filter((p) => p.id !== ME_ID && !friendIds.has(p.id)),
@@ -134,6 +134,15 @@ export default function NewRivalry() {
     const friend = friendId ? store.profile(friendId) : null;
     const name = friend ? store.nameOf(friend) : 'they';
 
+    if (lockAtOpen) {
+      const other = lockAtOpen.reason === 'cooldown' ? undefined : store.profile(lockAtOpen.rivalId);
+      return (
+        <StackScreen close title="One rivalry at a time">
+          <Text style={type.body}>{rivalryLockText(lockAtOpen, other ? store.nameOf(other) : undefined)}</Text>
+        </StackScreen>
+      );
+    }
+
     if (step === 'friend') {
       const pick = (id: string) => setFriendId(id);
       return (
@@ -152,7 +161,7 @@ export default function NewRivalry() {
                     <PickRow
                       name={p.firstName}
                       tone={p.avatarTone}
-                      sub={busy.has(p.id) ? 'Already rivals' : `${commas(p.totalPoints)} pts`}
+                      sub={busy.has(p.id) ? 'Challenged you already' : `${commas(p.totalPoints)} pts`}
                       on={friendId === p.id}
                       disabled={busy.has(p.id)}
                       onPress={() => pick(p.id)}
@@ -189,25 +198,19 @@ export default function NewRivalry() {
                 returnKeyType="search"
                 trailing={<Search size={20} color={colors.textMuted} strokeWidth={2} />}
               />
-              {atCap ? (
-                <Text style={[type.bodySmall, styles.note]}>
-                  You have {STRANGER_CHALLENGES_MAX} open challenges out to players you don’t know. Wait for one to answer.
-                </Text>
-              ) : (
-                <Button
-                  label="Random rival"
-                  variant="soft"
-                  icon={Shuffle}
-                  style={styles.random}
-                  disabled={!nearby.length}
-                  onPress={() => {
-                    haptic.tap();
-                    const options = nearby.filter((p) => p.id !== friendId);
-                    const p = options[Math.floor(Math.random() * options.length)];
-                    if (p) pick(p.id);
-                  }}
-                />
-              )}
+              <Button
+                label="Random rival"
+                variant="soft"
+                icon={Shuffle}
+                style={styles.random}
+                disabled={!nearby.length}
+                onPress={() => {
+                  haptic.tap();
+                  const options = nearby.filter((p) => p.id !== friendId);
+                  const p = options[Math.floor(Math.random() * options.length)];
+                  if (p) pick(p.id);
+                }}
+              />
               <SectionLabel>{query ? 'Players' : 'Close to your level'}</SectionLabel>
               {shown.length ? (
                 <Card>
@@ -217,9 +220,9 @@ export default function NewRivalry() {
                       <PickRow
                         name={`@${p.username}`}
                         tone={p.avatarTone}
-                        sub={busy.has(p.id) ? 'Already rivals' : [`${commas(p.totalPoints)} pts`, p.title].filter(Boolean).join(' · ')}
+                        sub={busy.has(p.id) ? 'Challenged you already' : [`${commas(p.totalPoints)} pts`, p.title].filter(Boolean).join(' · ')}
                         on={friendId === p.id}
-                        disabled={busy.has(p.id) || atCap}
+                        disabled={busy.has(p.id)}
                         onPress={() => pick(p.id)}
                       />
                     </Fragment>
