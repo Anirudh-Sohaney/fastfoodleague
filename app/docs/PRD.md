@@ -57,7 +57,7 @@ The app is React Native on Expo with Supabase as the whole backend, and everythi
 | Device attestation | Apple App Attest and Google Play Integrity | Proves `submit-receipt` calls come from the real app on a real device. Check the current Expo SDK docs for a supported module before picking a library |
 | Image prep | expo-image-manipulator | Resize to about 1000 px wide, JPEG about 100 to 150 KB, strip EXIF and location before upload |
 | Database | Supabase Postgres | Row-level security on every table |
-| Auth | Supabase Auth | Email 6-digit one-time code plus Sign in with Apple (required on iOS if any social login is offered) and Google. Needs a custom SMTP sender (for example Resend): the free plan's built-in mailer can't use a code-only email template and sends only a few emails an hour |
+| Auth | Supabase Auth | Email 6-digit one-time code plus Sign in with Apple (required on iOS if any social login is offered) and Google. Emails go through Resend SMTP from `Fast Food League <noreply@mail.fastfoodleague.live>` (a verified sending subdomain), with a code-only template. Supabase caps auth email at 30 an hour; Resend's free plan allows 100 a day |
 | Server logic | Supabase Edge Functions (TypeScript) | All scoring, duplicate checks and validation run here, never in the app. A separate Node server is optional, not needed for the MVP |
 | Files | Supabase Storage, private bucket | Receipt photos only, deleted after 24 hours |
 | Live feed | Supabase Realtime | Feed and leaderboard updates |
