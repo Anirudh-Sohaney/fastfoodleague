@@ -1,8 +1,9 @@
 import { router } from 'expo-router';
 import { Plus, Swords, Zap } from '@/components/icons';
-import { Fragment } from 'react';
+import { Fragment, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Screen } from '@/components/Screen';
+import { Sheet } from '@/components/Sheet';
 import { RivalsTitle } from '@/components/TabTitles';
 import {
   Avatar,
@@ -73,7 +74,13 @@ export default function Rivals() {
 
       {active.length === 0 ? (
         lock ? (
-          <EmptyState icon={Swords} title="No rivalry running." note={lockText ?? undefined} />
+          <>
+            <EmptyState icon={Swords} title="No rivalry running." note={lockText ?? undefined} />
+            {/* DEV ONLY, stripped from release builds. The server allows it for test accounts only. */}
+            {__DEV__ && lock.reason === 'cooldown' ? (
+              <Button label="Skip wait (dev)" variant="soft" onPress={store.skipRivalryWait} style={{ marginTop: space.md }} />
+            ) : null}
+          </>
         ) : (
           <EmptyState
             icon={Swords}
@@ -172,11 +179,14 @@ export default function Rivals() {
                     disabled={!isFriend}
                     onPress={() => router.push({ pathname: '/friend/[id]', params: { id: themId } })}
                     style={styles.pastRow}
-                    accessibilityLabel={`${won ? 'Won' : 'Lost'} versus ${name}, ${mine} to ${theirs}`}
+                    accessibilityLabel={`${won ? 'Won' : 'Lost'} versus ${name}, ${r.forfeitedBy ? 'by forfeit' : `${mine} to ${theirs}`}`}
                   >
-                    <Tag label={won ? 'Won' : 'Lost'} fill={won ? colors.win : colors.divider} />
+                    <Tag
+                      label={won ? 'Won' : r.forfeitedBy === ME_ID ? 'Forfeit' : 'Lost'}
+                      fill={won ? colors.win : colors.divider}
+                    />
                     <Text style={[type.body, styles.tabular, { flex: 1 }]} numberOfLines={1}>
-                      vs {name} · {mine} to {theirs}
+                      vs {name}{r.forfeitedBy ? '' : ` · ${mine} to ${theirs}`}
                     </Text>
                     <Text style={type.bodySmall}>{dateRange(r.startsAt, r.endsAt)}</Text>
                   </Press>
@@ -197,6 +207,7 @@ function ActiveRivalry({ rivalry }: { rivalry: Rivalry }) {
   const name = store.nameOf(them);
   const isFriend = store.friends.some((f) => f.id === them.id);
   const me = store.me;
+  const [confirm, setConfirm] = useState(false);
   return (
     <Card style={styles.hero}>
       <View style={styles.heroTop}>
@@ -227,6 +238,28 @@ function ActiveRivalry({ rivalry }: { rivalry: Rivalry }) {
           . Loser earns {POWER_DAY.lose}x.
         </Text>
       </View>
+
+      <Press onPress={() => setConfirm(true)} style={styles.forfeit} accessibilityLabel={`Forfeit your rivalry with ${name}`}>
+        <Text style={styles.forfeitText}>Forfeit</Text>
+      </Press>
+
+      <Sheet visible={confirm} onClose={() => setConfirm(false)} title={`Forfeit to ${name}?`}>
+        <View style={{ gap: space.lg }}>
+          <Text style={type.bodySmall}>
+            You lose this rivalry now. Tomorrow {name} gets a {POWER_DAY.win}x Power Day and you earn {POWER_DAY.lose}x.
+            Neither of you can start a new rivalry until that day is over.
+          </Text>
+          <Button
+            label="Forfeit"
+            onPress={() => {
+              haptic.warn();
+              setConfirm(false);
+              store.forfeitRivalry(rivalry.id);
+            }}
+          />
+          <Button label="Keep fighting" variant="soft" onPress={() => setConfirm(false)} />
+        </View>
+      </Sheet>
     </Card>
   );
 }
@@ -296,5 +329,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
   },
   strong: { fontFamily: fonts.medium, color: colors.text },
+  forfeit: { alignSelf: 'center', minHeight: 44, justifyContent: 'center', paddingHorizontal: space.md },
+  forfeitText: { fontFamily: fonts.medium, fontSize: 15, color: colors.textMuted, textDecorationLine: 'underline' },
   tabular: { fontVariant: ['tabular-nums'] },
 });

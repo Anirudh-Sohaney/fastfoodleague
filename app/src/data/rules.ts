@@ -67,7 +67,7 @@ export function rivalryLock(rivalries: Rivalry[], me: string, now = new Date()):
   if (active) return { reason: 'active', rivalId: other(active) };
   let cooldown: RivalryLock | null = null;
   for (const r of mine) {
-    if (r.status !== 'done' || !r.winnerId) continue;
+    if (r.status !== 'done' || !r.winnerId || r.waitSkipped) continue;
     const until = centralMidnightAfter(new Date(r.endsAt), 2);
     if (until > now && (!cooldown || (cooldown.reason === 'cooldown' && until > cooldown.until))) {
       cooldown = { reason: 'cooldown', won: r.winnerId === me, until, startsToday: centralMidnightAfter(new Date(r.endsAt), 1) > now };

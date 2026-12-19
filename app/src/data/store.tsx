@@ -85,6 +85,10 @@ type Store = {
   rivalryLock: RivalryLock | null;
   respondToRivalry: (id: string, accept: boolean) => void;
   createRivalry: (opponentId: string, days: number) => void;
+  /** Give up your active rivalry: it ends now and the other player wins (a normal loss). */
+  forfeitRivalry: (id: string) => void;
+  /** Dev only (test accounts on the server): stop waiting out the multiplier day. */
+  skipRivalryWait: () => void;
   sendFriendRequest: (id: string) => void;
   /** Unfriend; the other person isn't notified. */
   removeFriend: (id: string) => void;
@@ -287,6 +291,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               : r,
           );
       }),
+    forfeitRivalry: (id) =>
+      setRivalries((rs) =>
+        rs.map((r) =>
+          r.id === id && r.status === 'active' && (r.challengerId === ME_ID || r.opponentId === ME_ID)
+            ? {
+                ...r,
+                status: 'done' as const,
+                endsAt: new Date().toISOString(),
+                winnerId: r.challengerId === ME_ID ? r.opponentId : r.challengerId,
+                forfeitedBy: ME_ID,
+              }
+            : r,
+        ),
+      ),
+    skipRivalryWait: () =>
+      setRivalries((rs) => rs.map((r) => (r.status === 'done' && r.winnerId ? { ...r, waitSkipped: true } : r))),
     createRivalry: (opponentId, days) =>
       setRivalries((rs) => rivalryLock(rs, ME_ID) ? rs : [
         ...rs,

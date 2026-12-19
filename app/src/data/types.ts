@@ -80,6 +80,10 @@ export type Rivalry = {
   winnerId: string | null;
   /** Rivalry length the challenger picked. The clock starts when the friend accepts. */
   days: number;
+  /** Who gave up, when the rivalry ended by forfeit (the other player won). */
+  forfeitedBy?: string | null;
+  /** Dev only: this rivalry's multiplier day no longer makes you wait (test accounts). */
+  waitSkipped?: boolean;
 };
 
 export type BadgeId = 'drive-thru-demon' | 'big-spender' | 'baja-blast-addict' | 'loyal-soldier' | 'the-tourist';
