@@ -8,7 +8,7 @@ Dec 10, 2026 · Aarush Gupta
 
 ## Overview
 
-Fast Food League is a social iPhone and Android app where friends log their fast food runs with receipt photos and compete on a shared leaderboard, plus a national leaderboard against everyone on the app. The tone is a joke between friends: it "exposes" who eats the most fast food.
+Fast Food League is a social iPhone and Android app where friends log their fast food runs with receipt photos and compete on a shared leaderboard, plus an Everyone leaderboard with every user on the app. The tone is a joke between friends: it "exposes" who eats the most fast food.
 
 **Audience:** high school and college students in friend groups. Minimum age 13.
 
@@ -19,7 +19,7 @@ Fast Food League is a social iPhone and Android app where friends log their fast
 - Accounts, profiles and usernames
 - Adding friends by username and invite link
 - Logging a purchase by taking a receipt photo in the app
-- Two leaderboards, both ranked by points: the friends Hall of Shame, and a National board with everyone on the app (public card only; see Leaderboards)
+- Two leaderboards, both ranked by points: the friends Hall of Shame, and an Everyone board with every user on the app (public card only; see Leaderboards)
 - The feed: shows where and when friends logged a purchase
 - Badges and titles
 - 1v1 rivalries
@@ -38,7 +38,7 @@ Fast Food League is a social iPhone and Android app where friends log their fast
 - Clean Streak leaderboard
 - Dark theme
 - Houses or group-vs-group competition
-- School, city or regional leaderboards (may come later; National plus Friends covers launch)
+- School, city or regional leaderboards (may come later; Everyone plus Friends covers launch)
 - Year-end "Fast Food Wrapped"
 
 ## Tech stack and services
@@ -135,10 +135,10 @@ The app has four tab screens plus the Log camera modal.
 | Screen | Route | What it shows | Main actions |
 | --- | --- | --- | --- |
 | Feed (home) | `/(tabs)/feed` | Title, a dark rivalry strip (you vs rival, split progress bar, days left), then one large outlined card per post, newest first. Each card: who did it on top ("Jake hit"), the headline (the chain, the badge name, or "Beat Sam 64–41"), a detail line for badges and rivalry results, then "15h ago · 2:13 AM" and the points chip for logged visits. A big rounded-square avatar sits on the right; rivalry results show the winner's and loser's avatars overlapping. | Notifications bell; tap the rivalry strip to open Rivals; tap a card to open that friend's profile; long-press a card for Report and Block |
-| Board | `/(tabs)/board` | A Friends / National switch at the top, then one outlined card with "This week" and "All time" chips and the ranked list. **Friends** (Hall of Shame): each row has avatar, "1. Jake" (rank 1 in red), points and visits for the period; a "Find your friends" search pill ends the card. **National**: the top 100 by points, each row avatar, "1. @jakeyb", title and points (nothing else). On both, the user's own row is highlighted, and when it's off screen a floating copy pins just above the tab bar ("#1,284 · 12 pts behind #1,283"). The board opens on Friends when the user has friends, otherwise on National. | Switch board and period; Friends: tap a person to open their profile; National: tap for the public card, long-press for Report and Block |
+| Board | `/(tabs)/board` | A Friends / Everyone switch at the top, then one outlined card with "This week" and "All time" chips and the ranked list. **Friends** (Hall of Shame): each row has avatar, "1. Jake" (rank 1 in red), points and visits for the period; a "Find your friends" search pill ends the card. **Everyone**: the top 100 by points, each row avatar, "1. @jakeyb", title and points (nothing else). On both, the user's own row is highlighted, and when it's off screen a floating copy pins just above the tab bar ("#1,284 · 12 pts behind #1,283"). The board opens on Friends when the user has friends, otherwise on Everyone. | Switch board and period; Friends: tap a person to open their profile; Everyone: tap for the public card, long-press for Report and Block |
 | Log | `/log` (full-screen modal) | Camera view on a dark background, receipt guide frame with corner marks, hint text, shutter. After capture: a cream bottom sheet with the parsed receipt in Courier Prime and the points it earns, Rescan and Log it | Close, flash, shutter, Rescan, Log it |
 | Rivals | `/(tabs)/rivals` | Active rivalry card (avatars, VS, points so far, split bar, who leads and by how much, a line like "One $16 order flips it", the Power Day stakes), incoming challenges with Accept and Not now, past rivalries with Won and Lost tags | New rivalry (pick friend, pick length, see the stakes) |
-| You | `/(tabs)/you` | Profile card (avatar, name, username, chosen title), stats (total points, friends rank, national rank, visits, total spent, top chain), badge grid with progress on locked badges | Settings: reminder time, notifications, show me on the national leaderboard, privacy policy, blocked users, delete account |
+| You | `/(tabs)/you` | Profile card (avatar, name, username, chosen title), stats (total points, friends rank, Everyone rank, visits, total spent, top chain), badge grid with progress on locked badges | Settings: reminder time, notifications, show me on the Everyone leaderboard, privacy policy, blocked users, delete account |
 
 Other screens:
 
@@ -154,7 +154,7 @@ Other screens:
 - **Add friends**: search plus an invite-link share sheet.
 - **Notifications** and **Settings**: follow the same system.
 
-Empty states: Feed with no friends shows an invite card and the user's national rank; the Friends board with only the user shows "A league of one." with Invite friends and a link to National; Rivals with none shows a "Start your first rivalry" card.
+Empty states: Feed with no friends shows an invite card and the user's Everyone rank; the Friends board with only the user shows "A league of one." with Invite friends and a link to Everyone; Rivals with none shows a "Start your first rivalry" card.
 
 ## Features and game rules
 
@@ -174,7 +174,7 @@ Examples: a $4.50 order earns 5 points, a $12.47 order earns 12, and a $65 order
 
 ### Leaderboards
 
-Two boards. Friends is where people know each other; National is there so nobody starts alone. A new user with no friends competes on National right away, and invites friends to build their own Hall of Shame.
+Two boards. Friends is where people know each other; Everyone is there so nobody starts alone. A new user with no friends competes on Everyone right away, and invites friends to build their own Hall of Shame.
 
 **Shared rules (both boards):**
 
@@ -185,14 +185,14 @@ Two boards. Friends is where people know each other; National is there so nobody
 
 **Friends (Hall of Shame):** the user and their accepted friends. Shows everything friends can already see: name, points, visits, and a tap opens the full profile.
 
-**National:** everyone on the app who hasn't opted out.
+**Everyone:** every user on the app who hasn't opted out. It's one board with all users, not split by place.
 
 - Shows the top 100, plus the user's own rank and row wherever they are (for example "#1,284").
 - Each row is a **public card** and nothing more: avatar color and initial, username, chosen title, rank and points. Never first name, birth year, visits, chains, times, totals spent, or any feed activity. Tapping a row opens the same public card larger; there is no full profile for non-friends.
-- Long-press a row for Report and Block. Blocked users are hidden from each other on National too.
-- A Settings switch, "Show me on the national leaderboard", is on by default. Turning it off removes the user from National for everyone (they still see their own rank). Their friends board is unaffected.
+- Long-press a row for Report and Block. Blocked users are hidden from each other on Everyone too.
+- A Settings switch, "Show me on the Everyone leaderboard", is on by default. Turning it off removes the user from the Everyone board for all other users (they still see their own rank). Their friends board is unaffected.
 - Rivalries stay friends-only, and there is no messaging. Friend requests still go through username search and invite links.
-- Usernames are public here, so the server-side username filter (`validate-profile`) is a launch blocker for National.
+- Usernames are public here, so the server-side username filter (`validate-profile`) is a launch blocker for Everyone.
 
 ### The feed
 
@@ -287,7 +287,7 @@ Ten table groups cover the MVP; every table has row-level security, and only Edg
 
 | Table | Key columns | Who can read | Who can write |
 | --- | --- | --- | --- |
-| `profiles` | `id` (= auth user id), `username` (unique), `first_name`, `avatar_color`, `title_badge_id`, `birth_year`, `reminder_time`, `show_on_national` (default true), `total_points`, `created_at` | Self and accepted friends (everyone else only through the National function's public-card fields) | Self (except `title_badge_id` and `total_points`, set via function) |
+| `profiles` | `id` (= auth user id), `username` (unique), `first_name`, `avatar_color`, `title_badge_id`, `birth_year`, `reminder_time`, `show_on_everyone` (default true), `total_points`, `created_at` | Self and accepted friends (everyone else only through the Everyone function's public-card fields) | Self (except `title_badge_id` and `total_points`, set via function) |
 | `friendships` | `id`, `requester_id`, `addressee_id`, `status` (pending, accepted, blocked), `created_at` | Both parties | Requester creates; addressee accepts; either removes |
 | `visits` | `id`, `user_id`, `chain`, `store_number`, `total_cents`, `purchased_at`, `points`, `photo_path` (null after 24 h, or 7 days if held), `photo_phash`, `check_failures` (text array), `status` (counted, held, removed) | Self and friends (`total_cents` self only; `photo_phash` and `check_failures` nobody, function only) | Edge Function only |
 | `receipt_fingerprints` | `hash` (primary key, unique), `visit_id`, `created_at` | Nobody (function only) | Edge Function only |
@@ -300,7 +300,7 @@ Ten table groups cover the MVP; every table has row-level security, and only Edg
 
 **View:** `leaderboard_points`: total points for the viewer's accepted friends plus themselves, highest first.
 
-**National board:** a security-definer Postgres function `national_leaderboard(period)` returns the top 100 and the caller's own row, with only public-card fields (`username`, `avatar_color`, title, rank, points). It skips users with `show_on_national = false`, scoring turned off, or a block with the caller. It is the only way anyone reads another non-friend's profile data. Cache or precompute it if it gets slow.
+**Everyone board:** a security-definer Postgres function `everyone_leaderboard(period)` returns the top 100 and the caller's own row, with only public-card fields (`username`, `avatar_color`, title, rank, points). It skips users with `show_on_everyone = false`, scoring turned off, or a block with the caller. It is the only way anyone reads another non-friend's profile data. Cache or precompute it if it gets slow.
 
 **Edge Functions:** `submit-receipt`, `issue-capture-token`, `review-visit`, `respond-friend-request`, `create-rivalry`, `settle-rivalries`, `cleanup-photos`, `validate-profile`, `delete-account`.
 
@@ -311,7 +311,7 @@ Ten table groups cover the MVP; every table has row-level security, and only Edg
 These are launch blockers: the App Store and Google Play reject social apps without them.
 
 - **Age gate:** ask birth year at sign-up; block under 13. Store only the year.
-- **Friends-only visibility:** visits, feed posts and profiles are visible only to accepted friends. The one exception is the National leaderboard, which shows strangers only the public card (avatar, username, title, rank, points), never anything that could locate or identify a user, such as a first name, chain, time or school. Users can opt out of National in Settings.
+- **Friends-only visibility:** visits, feed posts and profiles are visible only to accepted friends. The one exception is the Everyone leaderboard, which shows strangers only the public card (avatar, username, title, rank, points), never anything that could locate or identify a user, such as a first name, chain, time or school. Users can opt out of Everyone in Settings.
 - **Report and block:** every feed post and profile has a menu with Report and Block. Blocking removes the friendship and hides both users from each other everywhere.
 - **Account deletion in the app:** Settings → Delete account calls `delete-account`, which removes the auth user, profile, visits, photos and friendships.
 - **Privacy policy and terms:** hosted on fastfoodleague.live, linked from sign-up, Settings and both store listings.
@@ -332,8 +332,8 @@ Build in this order; each step is done when its check passes on a real iPhone an
    - Done when: two test accounts can become friends and see each other; blocking hides both ways.
 4. **Receipt capture.** Camera screen, ML Kit parsing, confirm sheet, compressed upload, `submit-receipt` with all server checks and points.
    - Done when: a real $12.47 receipt logs once for 12 points; the same receipt photographed again is rejected as already logged; a 3-day-old receipt is rejected; a $65 receipt is accepted, scores 30 and the confirm sheet says only $30 counts; the same receipt with an edited total is held; a photo of a receipt on a laptop screen is held; a request with made-up fields, no attestation or a reused capture token is rejected; a receipt whose items don't add up is held; none of the held receipts earn points or show in the feed.
-5. **Feed and leaderboards.** Feed with Realtime, Hall of Shame and National leaderboards, pinned own row.
-   - Done when: friend B sees "A logged Taco Bell" within 5 seconds of A logging, and the board ranks by total points; a new account with no friends lands on National and sees its own rank; a National row shows no first name, chain, time or spend, even in the raw API response; turning off "Show me on the national leaderboard" removes the user from everyone else's National board; blocked users don't see each other there.
+5. **Feed and leaderboards.** Feed with Realtime, Hall of Shame and Everyone leaderboards, pinned own row.
+   - Done when: friend B sees "A logged Taco Bell" within 5 seconds of A logging, and the board ranks by total points; a new account with no friends lands on Everyone and sees its own rank; a Everyone row shows no first name, chain, time or spend, even in the raw API response; turning off "Show me on the Everyone leaderboard" removes the user from everyone else's Everyone board; blocked users don't see each other there.
 6. **Badges and titles.** Award rules, title picker on the profile.
    - Done when: a $30+ receipt awards Big Spender, and passing the #1 friend moves Drive-Thru Demon (test with seeded data).
 7. **Rivalries.** Challenge with a length, accept, live head-to-head, settlement, Power Day.
