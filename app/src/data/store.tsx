@@ -350,8 +350,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return 'needsProfile' as const;
     } catch {
       // Offline on launch: fall back to the last profile this phone saw for the same user.
-      const cached = localStorage.getItem(PROFILE_CACHE);
-      const p = cached ? (JSON.parse(cached) as auth.MyProfile) : null;
+      let p: auth.MyProfile | null = null;
+      try {
+        const cached = localStorage.getItem(PROFILE_CACHE);
+        p = cached ? (JSON.parse(cached) as auth.MyProfile) : null;
+      } catch {
+        // Unreadable cache: treat as signed out below.
+      }
       if (p && p.id === s.user.id) applyProfile(p, false);
       else setAuthState({ ready: true, needsProfile: null, resume: false });
       return 'error' as const;
@@ -362,6 +367,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const { data } = await supabase.auth.getSession();
     return loadSession(data.session, !!opts?.isNew);
   }, [loadSession]);
+
+  // Failsafe: if the saved sign-in can't be read (storage or network hang), stop waiting
+  // after 10 s and show Welcome, so the splash never sits forever. A late session still signs in.
+  useEffect(() => {
+    if (authState.ready) return;
+    const t = setTimeout(() => {
+      setAuthState((a) => (a.ready ? a : { ready: true, needsProfile: null, resume: false }));
+    }, 10000);
+    return () => clearTimeout(t);
+  }, [authState.ready]);
 
   useEffect(() => {
     if (!supabaseConfigured) return;

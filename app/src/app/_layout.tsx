@@ -126,7 +126,7 @@ function RootStack() {
 }
 
 export default function RootLayout() {
-  const [loaded] = useFonts({
+  const [loaded, fontError] = useFonts({
     JetBrainsMono_400Regular,
     JetBrainsMono_500Medium,
     JetBrainsMono_700Bold,
@@ -139,7 +139,8 @@ export default function RootLayout() {
   const finishSplash = useCallback(() => setSplashDone(true), []);
   const reveal = useCallback(() => setRevealed(true), []);
 
-  if (!loaded) return null;
+  // A font that fails to load falls back to the system font rather than holding the splash forever.
+  if (!loaded && !fontError) return null;
 
   return (
     <SafeAreaProvider>
