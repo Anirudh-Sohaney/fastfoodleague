@@ -362,13 +362,18 @@ These are launch blockers: the App Store and Google Play reject social apps with
 
 ## Remaining work
 
-Status as of December 19, 2026. Update this list as items finish; the Build order below keeps the acceptance checks.
+Status as of December 20, 2026. Update this list as items finish; the Build order below keeps the acceptance checks.
 
 **Done so far:** app screens and design, Supabase schema with RLS and the friends, leaderboard and rivalry functions (including one rivalry at a time and forfeit), email-code sign-in with the birth-year gate and server username filter, Resend email from `mail.fastfoodleague.live`, account deletion, report and block, daily reminder, privacy policy and terms on fastfoodleague.live. The Block frontend (map, scenery, day/night, gestures and animations, one building per chain) and its Supabase backend are connected, along with friends, boards, profiles, badges/title selection, rivalries and the social inbox. Sample data remains only for dev “Skip login”; receipt scanning and own-log notifications are deferred to the receipt pipeline.
 
 **Next, in order:**
 
-1. **EAS development build.** Set up EAS (`eas.json`, Expo account, Apple Developer Program) and build a dev client. Then add Sign in with Apple and Google (needs the dev build plus keys in the Supabase dashboard).
+1. **EAS development build — set up, waiting on Apple.** Done: `expo-dev-client`, `eas.json` (profiles `development` for devices, `development-simulator`, `preview`, `production`), the project linked to `@f1res-team/fast-food-league`, public Supabase settings stored as EAS environment variables for cloud builds, Expo packages on the patch versions `expo-doctor` expects, and an iOS simulator development build that installs and reaches the dev server. Remaining:
+   - Enroll in the Apple Developer Program (paid; needed to install on a real iPhone, and later for TestFlight and the App Store).
+   - Register the iPhone with `eas device:create`, then build the `development` profile and install it in place of Expo Go.
+   - Real-device check of the Supabase-connected app with two accounts (friends, rivalries, blocks).
+   - Then add Sign in with Apple and Google (needs the device build plus keys in the Supabase dashboard).
+   - Every new native package (ML Kit, Apple/Google sign-in, push) needs a new development build before it works.
 2. **Connect Supabase to the app — implemented.** Real accounts use Supabase for friends/search/requests, reports and blocks, The Block/feed, both leaderboard periods and boards with a pinned own row, profile statistics, badge display/title selection, and rivalry creation/responding/canceling/forfeiting/locks/dev wait skip. Both new migrations are applied to project `lenqylmflwujsmzgdcid`; its one existing auth user with a profile is registered in `private.test_accounts`. No auth users were created or deleted. Local PG17 scenarios, TypeScript, lint, tests and a web export pass; real iPhone/Android and signed-in browser acceptance are still pending.
    - **The Block backend — implemented:** `block_feed()` assembles self/friend activity from the last 7 days, checks blocks against both result participants, returns non-friend rivals only as public cards, and never returns spend/store numbers/photos or deletes history. The self-only `discovered_shops` table persists canonical chain names in order across devices and membership changes. Real accounts no longer read or write `ffl.block.*`; only the demo keeps a device-local neighborhood.
    - **In-app notifications — implemented for social events and badges:** self-only table, server event triggers, seven-day listing/read RPCs and bell count. Own counted-log notifications remain a documented `TODO(receipt-pipeline)` hook: receipt submission will create them already read with the owner's chain, total and points. Receipt scanning/submission, receipt-related badge awarding and reported-receipt holds are not part of this connection work.
