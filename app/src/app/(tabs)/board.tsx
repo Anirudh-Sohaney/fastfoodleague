@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { Crown, Flame, Search, Trophy, UserPlus } from '@/components/icons';
-import { Fragment, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react';
-import { LayoutAnimation, StyleSheet, Text, View } from 'react-native';
+import { Fragment, memo, useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
+import { Animated, Platform, StyleSheet, Text, View } from 'react-native';
 import { HallOfShameHeader } from '@/components/HallOfShameHeader';
 import { ReportBlockSheet } from '@/components/ReportBlockSheet';
 import { PlayerBadges } from '@/components/PlayerBadges';
@@ -14,7 +14,8 @@ import { Avatar, Button, Divider, EmptyState, Press } from '@/components/ui';
 import { byPoints, everyoneLeaderboard, periodPoints as pointsFor, rankMoves, type Period } from '@/data/mockServer';
 import { STREAK_FIRE, STREAK_SHOW, VISIT_CAP_CENTS } from '@/data/rules';
 import { useGameplayStore } from '@/data/store';
-import type { AvatarTone, Photo, PublicCard } from '@/data/types';
+import type { AvatarTone, EveryoneBoard, Photo, PublicCard } from '@/data/types';
+import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { commas } from '@/lib/format';
 import { colors, fonts, outline, radius, space, type } from '@/theme/tokens';
 
@@ -47,6 +48,7 @@ type RowData = {
 
 const EMPTY = new Set<string>();
 
+type Slot = `${Which}:${Period}`;
 type BoardData = { rows: RowData[]; mine: RowData; toPass: number | null };
 /** Content offsets of the user's own row: list card + row inside it, or the podium. */
 type Geometry = { listY: number | null; rowY: number | null; podiumY: number | null; podiumH: number };
@@ -64,7 +66,6 @@ const ROW_H = 60;
 // Floating "You" card: padding + avatar row + gap + progress bar + outline.
 const PIN_H = 2 * space.md + 44 + space.md - 2 + 10 + 4;
 const PIN_GAP = space.sm;
-const RANK_DURATION = 300;
 
 export default function Board() {
   const store = useGameplayStore();
@@ -75,89 +76,104 @@ export default function Board() {
   const cardSheet = useRef<CardSheetHandle>(null);
   const [reportId, setReportId] = useState<string | null>(null);
 
-  // Each board stays mounted once opened; switching boards only hides one and shows the other,
-  // so going back and forth never rebuilds the rows.
-  const [seen, setSeen] = useState<Record<Which, boolean>>({ friends: which === 'friends', everyone: which === 'everyone' });
-
-  // The mock only renders the viewer's view, and the viewer always sees their own rank,
-  // so the opt-out set is empty here; the server applies it for everyone else.
-  const everyone = useMemo(
-    () => {
-      if (!seen.everyone) return null;
-      if (!store.boards) return everyoneLeaderboard(store.everyone, store.me, period, EMPTY);
-      const board = store.boards.everyone[period];
-      const card = (r: typeof board.rows[number]): PublicCard => ({
-        id:r.id, username:r.username, avatarTone:r.avatar_tone, title:r.title,
-        rank:r.rank, points:r.points, streak:r.streak_days, move:r.move,
-      });
-      return { top:board.rows.filter(r=>r.rank<=100).map(card), me:card(board.me!), toPass:board.toPass };
-    },
-    [seen.everyone, store.boards, store.everyone, store.me, period],
-  );
+  // Every board+period combination is built once, the first time it's shown, and then stays
+  // mounted while hidden. Switching Friends/Everyone or This week/All time is a show/hide.
+  const slot: Slot = `${which}:${period}`;
+  const [seen, setSeen] = useState<Partial<Record<Slot, true>>>({ [slot]: true });
   const friendIds = useMemo(() => new Set(store.friends.map((f) => f.id)), [store.friends]);
   const profileOf = store.profile;
 
-  const everyoneData = useMemo((): BoardData | null => {
-    if (!everyone) return null;
-    const toRow = (c: PublicCard): RowData => ({
-      id: c.id,
-      rank: c.rank,
-      label: c.id === store.me.id ? 'You' : `@${c.username}`,
-      avatarName: c.username,
-      tone: c.avatarTone,
-      points: c.points,
-      streak: c.streak,
-      move: c.move,
-      isMe: c.id === store.me.id,
-      photo: profileOf(c.id)?.photo,
-    });
-    return { rows: everyone.top.map(toRow), mine: toRow(everyone.me), toPass: everyone.toPass };
-  }, [everyone, profileOf, store.me.id]);
+  // Built lazily per slot and kept until the underlying data changes.
+  const cache = useMemo(() => {
+    const cards = new Map<Period, EveryoneBoard>();
+    const data = new Map<Slot, BoardData>();
+    // The mock only renders the viewer's view, and the viewer always sees their own rank,
+    // so the opt-out set is empty here; the server applies it for everyone else.
+    const everyoneCards = (period: Period): EveryoneBoard => {
+      let board = cards.get(period);
+      if (!board) {
+        if (!store.boards) board = everyoneLeaderboard(store.everyone, store.me, period, EMPTY);
+        else {
+          const view = store.boards.everyone[period];
+          const card = (r: typeof view.rows[number]): PublicCard => ({
+            id:r.id, username:r.username, avatarTone:r.avatar_tone, title:r.title,
+            rank:r.rank, points:r.points, streak:r.streak_days, move:r.move,
+          });
+          board = { top:view.rows.filter(r=>r.rank<=100).map(card), me:card(view.me!), toPass:view.toPass };
+        }
+        cards.set(period, board);
+      }
+      return board;
+    };
+    const build = (key: Slot): BoardData => {
+      const [board, period] = key.split(':') as [Which, Period];
+      if (board === 'everyone') {
+        const everyone = everyoneCards(period);
+        const toRow = (c: PublicCard): RowData => ({
+          id: c.id,
+          rank: c.rank,
+          label: c.id === store.me.id ? 'You' : `@${c.username}`,
+          avatarName: c.username,
+          tone: c.avatarTone,
+          points: c.points,
+          streak: c.streak,
+          move: c.move,
+          isMe: c.id === store.me.id,
+          photo: profileOf(c.id)?.photo,
+        });
+        return { rows: everyone.top.map(toRow), mine: toRow(everyone.me), toPass: everyone.toPass };
+      }
+      const view = store.boards?.friends[period];
+      if (view) {
+        const toRow = (p: typeof view.rows[number]): RowData => ({
+          id:p.id, rank:p.rank, label:p.id===store.me.id ? 'You' : p.first_name ?? `@${p.username}`,
+          avatarName:p.first_name ?? p.username, tone:p.avatar_tone, points:p.points,
+          streak:p.streak_days, move:p.move, isMe:p.id===store.me.id,
+          photo:profileOf(p.id)?.photo,
+        });
+        return {rows:view.rows.map(toRow),mine:toRow(view.me!),toPass:view.toPass};
+      }
+      const ranked = [...store.profiles].sort(byPoints(period));
+      const moves = rankMoves(ranked, period);
+      const list = ranked.map((p, i): RowData => ({
+        id: p.id,
+        rank: i + 1,
+        label: p.id === store.me.id ? 'You' : p.firstName,
+        avatarName: p.firstName,
+        tone: p.avatarTone,
+        points: pointsFor(p, period),
+        streak: p.streakDays,
+        move: moves.get(p.id) ?? 0,
+        isMe: p.id === store.me.id,
+        photo: p.photo,
+      }));
+      const i = list.findIndex((r) => r.isMe);
+      return { rows: list, mine: list[i], toPass: i > 0 ? list[i - 1].points - list[i].points + 1 : null };
+    };
+    return {
+      everyoneCards,
+      dataFor: (key: Slot) => {
+        let d = data.get(key);
+        if (!d) data.set(key, (d = build(key)));
+        return d;
+      },
+    };
+  }, [store.boards, store.everyone, store.me, store.profiles, profileOf]);
 
-  const friendsData = useMemo((): BoardData | null => {
-    if (!seen.friends) return null;
-    const board = store.boards?.friends[period];
-    if (board) {
-      const toRow = (p: typeof board.rows[number]): RowData => ({
-        id:p.id, rank:p.rank, label:p.id===store.me.id ? 'You' : p.first_name ?? `@${p.username}`,
-        avatarName:p.first_name ?? p.username, tone:p.avatar_tone, points:p.points,
-        streak:p.streak_days, move:p.move, isMe:p.id===store.me.id,
-        photo:profileOf(p.id)?.photo,
-      });
-      return {rows:board.rows.map(toRow),mine:toRow(board.me!),toPass:board.toPass};
-    }
-    const ranked = [...store.profiles].sort(byPoints(period));
-    const moves = rankMoves(ranked, period);
-    const list = ranked.map((p, i): RowData => ({
-      id: p.id,
-      rank: i + 1,
-      label: p.id === store.me.id ? 'You' : p.firstName,
-      avatarName: p.firstName,
-      tone: p.avatarTone,
-      points: pointsFor(p, period),
-      streak: p.streakDays,
-      move: moves.get(p.id) ?? 0,
-      isMe: p.id === store.me.id,
-      photo: p.photo,
-    }));
-    const i = list.findIndex((r) => r.isMe);
-    return { rows: list, mine: list[i], toPass: i > 0 ? list[i - 1].points - list[i].points + 1 : null };
-  }, [seen.friends, store.boards, store.profiles, profileOf, store.me.id, period]);
-  const boards: Record<Which, BoardData | null> = { friends: friendsData, everyone: everyoneData };
-  const { rows, mine, toPass } = boards[which]!;
+  const { rows, mine, toPass } = cache.dataFor(slot);
   const meOnPodium = mine.rank <= 3;
   const friendsEmpty = which === 'friends' && rows.length <= 1;
   const invited = store.invitesSent > 0 || store.sentRequests.length > 0;
 
-  // Where the user's own row sits in the scroll content, measured per board (each stays mounted).
-  const geometry = useRef<Record<Which, Geometry>>({ friends: { ...NO_GEOMETRY }, everyone: { ...NO_GEOMETRY } });
+  // Where the user's own row sits in the scroll content, measured per slot (each stays mounted).
+  const geometry = useRef<Partial<Record<Slot, Geometry>>>({});
   const scrollY = useRef(0);
   const sceneH = useRef(0);
   const pinnedRef = useRef(false);
   const [pinned, setPinned] = useState(false);
   const clearance = useTabClearance();
   const recheckPinned = useCallback(() => {
-    const g = geometry.current[which];
+    const g = geometry.current[slot] ?? NO_GEOMETRY;
     const contentY = meOnPodium ? g.podiumY
       : g.listY !== null && g.rowY !== null ? g.listY + g.rowY : null;
     const rowTop = contentY === null ? null : contentY - scrollY.current;
@@ -168,50 +184,34 @@ export default function Board() {
       pinnedRef.current = next;
       setPinned(next);
     }
-  }, [clearance, friendsEmpty, meOnPodium, which]);
-  useLayoutEffect(recheckPinned, [recheckPinned, period, which]);
+  }, [clearance, friendsEmpty, meOnPodium, slot]);
+  useLayoutEffect(recheckPinned, [recheckPinned]);
   const latestRecheck = useRef(recheckPinned);
   useLayoutEffect(() => { latestRecheck.current = recheckPinned; }, [recheckPinned]);
-  const animationCheck = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const animationVersion = useRef(0);
-  useEffect(() => () => {
-    if (animationCheck.current !== null) clearTimeout(animationCheck.current);
-  }, []);
 
-  /** Switch period; rows glide to their new rank instead of jumping. */
-  const change = (apply: () => void) => {
-    const version = ++animationVersion.current;
-    const finish = () => {
-      if (version !== animationVersion.current) return;
-      if (animationCheck.current !== null) clearTimeout(animationCheck.current);
-      animationCheck.current = null;
-      latestRecheck.current();
-    };
-    if (animationCheck.current !== null) clearTimeout(animationCheck.current);
-    // Some native renderers omit the completion callback; recheck after two frames too.
-    animationCheck.current = setTimeout(finish, RANK_DURATION + 32);
-    LayoutAnimation.configureNext({
-      duration: RANK_DURATION,
-      update: { type: LayoutAnimation.Types.easeInEaseOut },
-    }, finish, finish);
-    apply();
+  // The other slot is already mounted (or mounts once, the first time), so these just swap.
+  const show = (next: Slot) => {
+    if (!seen[next]) setSeen((s) => ({ ...s, [next]: true }));
   };
-  const choosePeriod = (next: Period) => next !== period && change(() => setPeriod(next));
-  // Boards just swap: the other one is already mounted (or mounts once, the first time).
+  const choosePeriod = (next: Period) => {
+    if (next === period) return;
+    show(`${which}:${next}`);
+    setPeriod(next);
+  };
   const chooseBoard = (next: Which) => {
     if (next === which) return;
-    if (!seen[next]) setSeen((s) => ({ ...s, [next]: true }));
+    show(`${next}:${period}`);
     setWhich(next);
   };
   const chooseRef = useRef(chooseBoard);
   useLayoutEffect(() => { chooseRef.current = chooseBoard; });
   const seeEveryone = useCallback(() => chooseRef.current('everyone'), []);
-  // Hidden boards lay out at zero size: only the visible board's measurements count.
-  const shownRef = useRef(which);
-  useLayoutEffect(() => { shownRef.current = which; }, [which]);
-  const measure = useCallback((board: Which, patch: Partial<Geometry>) => {
-    if (board !== shownRef.current) return;
-    Object.assign(geometry.current[board], patch);
+  // Hidden slots lay out at zero size: only the visible slot's measurements count.
+  const shownRef = useRef(slot);
+  useLayoutEffect(() => { shownRef.current = slot; }, [slot]);
+  const measure = useCallback((key: Slot, patch: Partial<Geometry>) => {
+    if (key !== shownRef.current) return;
+    geometry.current[key] = { ...(geometry.current[key] ?? NO_GEOMETRY), ...patch };
     latestRecheck.current();
   }, []);
 
@@ -219,9 +219,9 @@ export default function Board() {
   const open = useCallback((r: RowData) => {
     if (r.isMe) return router.navigate('/you');
     if (friendIds.has(r.id)) return router.push({ pathname: '/friend/[id]', params: { id: r.id } });
-    const c = everyone?.top.find((x) => x.id === r.id);
+    const c = cache.everyoneCards(shownRef.current.endsWith(':week') ? 'week' : 'all').top.find((x) => x.id === r.id);
     if (c) cardSheet.current?.open(c);
-  }, [friendIds, everyone]);
+  }, [friendIds, cache]);
   const longPress = useCallback(
     (r: RowData) => (r.isMe || friendIds.has(r.id) ? undefined : () => setReportId(r.id)),
     [friendIds],
@@ -262,22 +262,24 @@ export default function Board() {
           </View>
         )}
 
-        {BOARDS.map(({ key }) => {
-          const data = boards[key];
-          return data ? (
-            <View key={key} style={key === which ? null : styles.offstage}>
+        {(Object.keys(seen) as Slot[]).map((key) => {
+          const data = cache.dataFor(key);
+          const board = key.split(':')[0] as Which;
+          return (
+            <Stage key={key} shown={key === slot}>
               <BoardBody
-                board={key}
+                slot={key}
+                board={board}
                 data={data}
-                note={noteFor(key, data.toPass, store.showOnEveryone)}
+                note={noteFor(board, data.toPass, store.showOnEveryone)}
                 invited={invited}
                 onOpen={open}
                 onLongPress={longPress}
                 onMeasure={measure}
                 onSeeEveryone={seeEveryone}
               />
-            </View>
-          ) : null;
+            </Stage>
+          );
         })}
       </Screen>
 
@@ -298,6 +300,24 @@ export default function Board() {
   );
 }
 
+/**
+ * Shows one mounted board slot and hides the rest. The slot being shown fades in quickly;
+ * only its opacity animates, so the swap stays cheap however many rows it holds.
+ */
+function Stage({ shown, children }: { shown: boolean; children: ReactNode }) {
+  const reduce = useReducedMotion();
+  const [fade] = useState(() => new Animated.Value(1));
+  const wasShown = useRef(shown);
+  useLayoutEffect(() => {
+    if (shown && !wasShown.current && !reduce) {
+      fade.setValue(0);
+      Animated.timing(fade, { toValue: 1, duration: 160, useNativeDriver: Platform.OS !== 'web' }).start();
+    }
+    wasShown.current = shown;
+  }, [shown, reduce, fade]);
+  return <Animated.View style={shown ? { opacity: fade } : styles.offstage}>{children}</Animated.View>;
+}
+
 // A visit scores at most $30, so this is the fewest receipts that could pass the next player.
 function noteFor(board: Which, toPass: number | null, showOnEveryone: boolean) {
   if (board === 'everyone' && !showOnEveryone) return 'Hidden from Everyone · only you see this';
@@ -311,6 +331,7 @@ function noteFor(board: Which, toPass: number | null, showOnEveryone: boolean) {
  * Friends/Everyone is a show/hide instead of rebuilding ~100 rows.
  */
 const BoardBody = memo(function BoardBody({
+  slot,
   board,
   data,
   note,
@@ -320,13 +341,14 @@ const BoardBody = memo(function BoardBody({
   onMeasure,
   onSeeEveryone,
 }: {
+  slot: Slot;
   board: Which;
   data: BoardData;
   note: string;
   invited: boolean;
   onOpen: (r: RowData) => void;
   onLongPress: (r: RowData) => (() => void) | undefined;
-  onMeasure: (board: Which, patch: Partial<Geometry>) => void;
+  onMeasure: (slot: Slot, patch: Partial<Geometry>) => void;
   onSeeEveryone: () => void;
 }) {
   const { rows, mine } = data;
@@ -350,12 +372,12 @@ const BoardBody = memo(function BoardBody({
   // Blocks stand on the list card; with three players or fewer they get their own base.
   const hasList = rest.length > 0 || !meInList;
   const trackMine = (e: { nativeEvent: { layout: { y: number } } }) => {
-    onMeasure(board, { rowY: e.nativeEvent.layout.y });
+    onMeasure(slot, { rowY: e.nativeEvent.layout.y });
   };
   return (
     <>
       <View style={styles.podium} accessibilityRole="list" onLayout={(e) => {
-        onMeasure(board, { podiumY: e.nativeEvent.layout.y, podiumH: e.nativeEvent.layout.height });
+        onMeasure(slot, { podiumY: e.nativeEvent.layout.y, podiumH: e.nativeEvent.layout.height });
       }}>
         {PLACES.map((place) => {
           const r = podium[place.index];
@@ -378,7 +400,7 @@ const BoardBody = memo(function BoardBody({
         <View
           style={styles.list}
           accessibilityRole="list"
-          onLayout={(e) => onMeasure(board, { listY: e.nativeEvent.layout.y })}
+          onLayout={(e) => onMeasure(slot, { listY: e.nativeEvent.layout.y })}
         >
           {rest.map((r, i) => (
             <View key={r.id} onLayout={r.isMe ? trackMine : undefined}>
