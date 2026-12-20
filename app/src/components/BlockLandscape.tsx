@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { Image, StyleSheet, View } from 'react-native';
+import { Animated, StyleSheet } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import type { neighborhood } from '@/lib/block';
 import { blockTerrain } from '@/theme/tokens';
@@ -16,6 +16,12 @@ const scenery = [
 ];
 const lamp: Art = { w: 20, h: 48.5, ax: 4.75, ay: 46, src: require('../../assets/block/lamp.png') };
 const lampNight: Art = { w: 37.5, h: 58, ax: 9.75, ay: 56, src: require('../../assets/block/lamp-night.png') };
+
+/**
+ * Day and night art are both mounted and crossfaded by one shared opacity, so switching
+ * modes never swaps an image source (which makes every image reload and flash).
+ */
+export type DayNight = { day: Animated.AnimatedInterpolation<number>; night: Animated.Value };
 
 export type Prop = { key: string; x: number; y: number; kind: number; size: number; flip: boolean };
 
@@ -59,31 +65,38 @@ export const SceneryProp = memo(function SceneryProp({
   prop,
   town,
   unit,
-  night,
+  fade,
 }: {
   prop: Prop;
   town: Town;
   unit: number;
-  night: boolean;
+  fade: DayNight;
 }) {
-  const art = prop.kind < 0 ? (night ? lampNight : lamp) : scenery[prop.kind][Number(night)];
-  const w = art.w * prop.size;
-  const h = art.h * prop.size;
-  const ax = (prop.flip ? art.w - art.ax : art.ax) * prop.size;
+  const [dayArt, nightArt] = prop.kind < 0 ? [lamp, lampNight] : scenery[prop.kind];
+  const draw = (art: Art, opacity: DayNight['day']) => {
+    const ax = (prop.flip ? art.w - art.ax : art.ax) * prop.size;
+    return (
+      <Animated.Image
+        accessible={false}
+        pointerEvents="none"
+        source={art.src}
+        style={{
+          position: 'absolute',
+          left: (prop.x - ax - town.left) * unit,
+          top: (prop.y - art.ay * prop.size - town.top) * unit,
+          width: art.w * prop.size * unit,
+          height: art.h * prop.size * unit,
+          opacity,
+          transform: [{ scaleX: prop.flip ? -1 : 1 }],
+        }}
+      />
+    );
+  };
   return (
-    <Image
-      accessible={false}
-      pointerEvents="none"
-      source={art.src}
-      style={{
-        position: 'absolute',
-        left: (prop.x - ax - town.left) * unit,
-        top: (prop.y - art.ay * prop.size - town.top) * unit,
-        width: w * unit,
-        height: h * unit,
-        transform: [{ scaleX: prop.flip ? -1 : 1 }],
-      }}
-    />
+    <>
+      {draw(dayArt, fade.day)}
+      {draw(nightArt, fade.night)}
+    </>
   );
 });
 
@@ -112,15 +125,14 @@ function streets(town: Town) {
 export const BlockLandscape = memo(function BlockLandscape({
   town,
   unit,
-  night,
+  fade,
 }: {
   town: Town;
   unit: number;
-  night: boolean;
+  fade: DayNight;
 }) {
   const { left, top, right, bottom } = town;
-  const palette = night ? blockTerrain.night : blockTerrain.day;
-  const terrain = [];
+  const tiles: { key: string; style: object }[] = [];
   const roads = streets(town);
   let river = '';
   for (let x = Math.floor(left / 300) * 300; x <= right; x += 300) {
@@ -130,31 +142,33 @@ export const BlockLandscape = memo(function BlockLandscape({
 
   for (let x = Math.floor(left / 600) * 600; x < right; x += 600) {
     for (let y = Math.floor(top / 528) * 528; y < bottom; y += 528) {
-      terrain.push(
-        <Image
-          accessible={false}
-          key={x + ',' + y}
-          source={night ? require('../../assets/block/night.png') : require('../../assets/block/day.png')}
-          style={{
-            position: 'absolute',
-            left: (x - left) * unit,
-            top: (y - top) * unit,
-            width: 600 * unit + 0.5,
-            height: 528 * unit + 0.5,
-          }}
-        />,
-      );
+      tiles.push({
+        key: x + ',' + y,
+        style: {
+          position: 'absolute',
+          left: (x - left) * unit,
+          top: (y - top) * unit,
+          width: 600 * unit + 0.5,
+          height: 528 * unit + 0.5,
+        },
+      });
     }
   }
-  return (
-    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      {terrain}
-      <Svg
-        style={StyleSheet.absoluteFill}
-        width="100%"
-        height="100%"
-        viewBox={`${left} ${top} ${right - left} ${bottom - top}`}
-      >
+  const layer = (mode: 'day' | 'night') => {
+    const palette = blockTerrain[mode];
+    const ground = mode === 'day' ? require('../../assets/block/day.png') : require('../../assets/block/night.png');
+    return (
+      // The ground is opaque: day stays put and night fades over it, so nothing shows through mid-fade.
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: mode === 'day' ? 1 : fade.night }]}>
+        {tiles.map((t) => (
+          <Animated.Image accessible={false} key={t.key} source={ground} style={t.style} />
+        ))}
+        <Svg
+          style={StyleSheet.absoluteFill}
+          width="100%"
+          height="100%"
+          viewBox={`${left} ${top} ${right - left} ${bottom - top}`}
+        >
         <Path d={river} fill="none" stroke={palette.bank} strokeWidth={59} strokeLinecap="round" />
         <Path d={river} fill="none" stroke={palette.water} strokeWidth={50} strokeLinecap="round" />
         <Path
@@ -169,7 +183,14 @@ export const BlockLandscape = memo(function BlockLandscape({
         <Path d={roads} stroke={palette.bank} strokeWidth={41} strokeLinecap="round" />
         <Path d={roads} stroke={palette.road} strokeWidth={29} strokeLinecap="round" />
         <Path d={roads} stroke={palette.marking} strokeWidth={2} strokeDasharray="11 12" />
-      </Svg>
-    </View>
+        </Svg>
+      </Animated.View>
+    );
+  };
+  return (
+    <>
+      {layer('day')}
+      {layer('night')}
+    </>
   );
 });

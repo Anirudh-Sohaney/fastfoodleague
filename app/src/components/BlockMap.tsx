@@ -2,7 +2,7 @@ import { useIsFocused } from 'expo-router';
 import { memo, useEffect, useMemo, useState } from 'react';
 import { Animated, Easing, Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSharedValue } from 'react-native-reanimated';
-import { BlockLandscape, SceneryProp, sceneryProps } from '@/components/BlockLandscape';
+import { BlockLandscape, SceneryProp, sceneryProps, type DayNight } from '@/components/BlockLandscape';
 import { BlockCamera } from '@/components/BlockCamera';
 import { Press } from '@/components/ui';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
@@ -64,7 +64,8 @@ function useLoop(duration: number, active: boolean) {
 type MapProps = {
   width: number;
   height: number;
-  night: boolean;
+  /** 0 = day, 1 = night. Animating it crossfades the art without re-rendering the map. */
+  nightness: Animated.Value;
   stops: Stop[];
   /** Shop with the open visits popup, or -1 when none is open. */
   selected: number;
@@ -79,7 +80,11 @@ type MapProps = {
 };
 
 export const BlockMap = memo(function BlockMap(props: MapProps) {
-  const { width, height, stops, selected, focus, night, onSelect, onDismiss, coverTop = 0, coverBottom = 0 } = props;
+  const { width, height, stops, selected, focus, nightness, onSelect, onDismiss, coverTop = 0, coverBottom = 0 } = props;
+  const fade = useMemo<DayNight>(
+    () => ({ day: nightness.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }), night: nightness }),
+    [nightness],
+  );
   // A shop can move under the finger for the entire drag. Ignore its release as a tap.
   const dragged = useSharedValue(false);
   const focused = useIsFocused();
@@ -125,7 +130,7 @@ export const BlockMap = memo(function BlockMap(props: MapProps) {
           if (!dragged.get()) onDismiss();
         }}
       >
-        <BlockLandscape town={town} unit={unit} night={night} />
+        <BlockLandscape town={town} unit={unit} fade={fade} />
       </Pressable>
       {move && (
         <Animated.Image
@@ -147,7 +152,7 @@ export const BlockMap = memo(function BlockMap(props: MapProps) {
         />
       )}
       {order.map(({ prop, index }) => {
-        if (prop) return <SceneryProp key={prop.key} prop={prop} town={town} unit={unit} night={night} />;
+        if (prop) return <SceneryProp key={prop.key} prop={prop} town={town} unit={unit} fade={fade} />;
         const stop = stops[index];
         const x = lots[index].x - left;
         const y = lots[index].y - top;
@@ -176,11 +181,14 @@ export const BlockMap = memo(function BlockMap(props: MapProps) {
               height: 180 * unit,
             }}
           >
-            <Image
-              accessible={false}
-              style={{ width: 152 * unit, height: 132 * unit, position: 'absolute', bottom: 0 }}
-              source={shops[kind][Number(night)]}
-            />
+            {([0, 1] as const).map((mode) => (
+              <Animated.Image
+                key={mode}
+                accessible={false}
+                style={{ width: 152 * unit, height: 132 * unit, position: 'absolute', bottom: 0, opacity: mode ? fade.night : fade.day }}
+                source={shops[kind][mode]}
+              />
+            ))}
             <Text
               numberOfLines={1}
               allowFontScaling={false}

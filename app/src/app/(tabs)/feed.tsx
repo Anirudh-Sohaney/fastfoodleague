@@ -1,6 +1,16 @@
 import { router, useFocusEffect } from 'expo-router';
-import { memo, useCallback, useState } from 'react';
-import { BackHandler, FlatList, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { memo, useCallback, useRef, useState } from 'react';
+import {
+  Animated as RNAnimated,
+  BackHandler,
+  Easing as RNEasing,
+  FlatList,
+  Platform,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import Animated, { FadeInDown, SlideOutDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BlockFace, BlockMap } from '@/components/BlockMap';
@@ -11,6 +21,7 @@ import { BlockTitle } from '@/components/TabTitles';
 import { Button, EmptyState, IconButton, Press } from '@/components/ui';
 import { POWER_DAY } from '@/data/rules';
 import { useGameplayStore, useStore } from '@/data/store';
+import { useReducedMotion } from '@/hooks/useReducedMotion';
 import type { FeedPost } from '@/data/types';
 import { dayLabel, time } from '@/lib/format';
 import { chainKey, chainName } from '@/lib/chains';
@@ -27,6 +38,19 @@ export default function Feed() {
   const mapWidth = Math.min(width, 520);
   const compact = width < 390;
   const [night, setNight] = useState(false);
+  // Drives the map's day/night crossfade natively; flipping it never re-renders the map.
+  const nightness = useRef(new RNAnimated.Value(0)).current;
+  const reducedMotion = useReducedMotion();
+  const toggleNight = () => {
+    const next = !night;
+    setNight(next);
+    RNAnimated.timing(nightness, {
+      toValue: next ? 1 : 0,
+      duration: reducedMotion ? 0 : 260,
+      easing: RNEasing.inOut(RNEasing.quad),
+      useNativeDriver: Platform.OS !== 'web',
+    }).start();
+  };
   const [all, setAll] = useState(false);
   const [selection, setSelection] = useState<string>();
   // Tapping open ground on the map closes the visits popup until a shop is tapped again.
@@ -158,7 +182,7 @@ export default function Feed() {
           <BlockMap
             width={width}
             height={height}
-            night={night}
+            nightness={nightness}
             stops={stops}
             selected={dismissed ? -1 : selected}
             focus={selected}
@@ -185,7 +209,7 @@ export default function Feed() {
         <Press
           style={styles.round}
           accessibilityLabel={night ? 'Switch to day' : 'Switch to night'}
-          onPress={() => setNight(!night)}
+          onPress={toggleNight}
         >
           {night ? <Sun size={21} color={colors.text} /> : <Moon size={21} color={colors.text} />}
         </Press>
