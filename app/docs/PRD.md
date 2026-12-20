@@ -51,7 +51,9 @@ The app is React Native on Expo with Supabase as the whole backend, and everythi
 | --- | --- | --- |
 | App framework | React Native with Expo, TypeScript | Use an Expo development build (EAS Build), not Expo Go, because ML Kit needs native code |
 | Navigation | Expo Router | Bottom tab layout plus a modal route for the camera |
-| Camera | expo-camera | Live capture only. No photo library uploads |
+| Camera | expo-camera | Live capture only. No photo library uploads for receipts |
+| Profile photos | expo-image-picker (library or camera, square crop), expo-image for cached display | The only place the photo library is used |
+| Photo moderation | AWS Rekognition `DetectModerationLabels`, called from the `set-avatar` Edge Function | Every profile photo is checked before anyone sees it. Secrets: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION` (IAM user limited to that one action) |
 | Receipt text | Google ML Kit Text Recognition (on-device) | Free, offline, works on iOS and Android. Used for the instant preview only; the server reads the photo itself |
 | Server receipt reading | Cloud OCR API called from `submit-receipt` (Google Cloud Vision is the default choice) | Source of truth for every receipt's fields. Paid past the free monthly quota; this is the one planned exception to the free-tier rule |
 | Device attestation | Apple App Attest and Google Play Integrity | Proves `submit-receipt` calls come from the real app on a real device. Check the current Expo SDK docs for a supported module before picking a library |
@@ -59,7 +61,7 @@ The app is React Native on Expo with Supabase as the whole backend, and everythi
 | Database | Supabase Postgres | Row-level security on every table |
 | Auth | Supabase Auth | Email 6-digit one-time code plus Sign in with Apple (required on iOS if any social login is offered) and Google. Emails go through Resend SMTP from `Fast Food League <noreply@mail.fastfoodleague.live>` (a verified sending subdomain), with a code-only template. Supabase caps auth email at 30 an hour; Resend's free plan allows 100 a day |
 | Server logic | Supabase Edge Functions (TypeScript) | All scoring, duplicate checks and validation run here, never in the app. A separate Node server is optional, not needed for the MVP |
-| Files | Supabase Storage, private bucket | Receipt photos only, deleted after 24 hours |
+| Files | Supabase Storage, private buckets | Receipt photos, deleted after 24 hours. Profile photos: `avatar-uploads` (drop folder, own folder only) and `avatars` (approved, readable by the owner and friends) |
 | Live feed | Supabase Realtime | Feed and leaderboard updates |
 | Scheduled jobs | Supabase cron (pg_cron) calling Edge Functions | Photo cleanup hourly, rivalry settlement daily |
 | Push | Expo Notifications | Daily reminder is scheduled locally on the phone; friend and rivalry alerts come from the server |
@@ -140,7 +142,7 @@ The app has four tab screens plus the Log camera modal.
 | Board | `/(tabs)/board` | The title is "Hall of" followed by a red rubber stamp reading SHAME, tilted slightly counterclockwise, and a disappointed fries character. The first time the board opens after each app launch, the stamp slams down from enlarged and invisible with a small bounce, and the fries hop once on impact (0.64 s total, no loop; later visits and Reduce Motion show it still). Below it, a Friends / Everyone switch, then "This week" and "All time" chips. The top three stand on a **podium** (left to right #2, #1, #3): avatar, name, then a block with the big rank number and points. #1 has the tallest red block, a crown over the avatar and the streak line ("14 day streak"); #2 is mustard, #3 cream. Everyone from #4 sits in one outlined card under the podium, one compact row each: rank, avatar, name ("Jake" on Friends, "@jakeyb" on Everyone) with the streak flame, rank movement since yesterday (green "▲2", red "▼1", or "–"), and points. The user's own row is highlighted; when it's off screen a floating card pins above the tab bar: "#2,006 · You", "Log 1 receipt to climb" (the fewest $30 visits that would pass the next player), points, and a red progress bar toward the player one rank up. On Friends a "Find your friends" search pill follows the list. The board opens on Friends when the user has friends, otherwise on Everyone. | Switch board and period; Friends: tap a person to open their profile; Everyone: tap for the public card, long-press for Report and Block |
 | Log | `/log` (full-screen modal) | Camera view on a dark background, receipt guide frame with corner marks, hint text, shutter. After capture: a cream bottom sheet with the parsed receipt in Courier Prime and the points it earns, Rescan and Log it | Close, flash, shutter, Rescan, Log it |
 | Rivals | `/(tabs)/rivals` | Title: "Rivals" with a red underline and two fries crossed like swords under red clash marks. On the first visit after each app launch the underline draws on, the fries swing from upright into an X and the clash marks burst out (about 0.6 s, no loop; later visits and Reduce Motion show it still). Active rivalry card (avatars, VS, points so far, split bar, who leads and by how much, a line like "One $16 order flips it", the Power Day stakes), incoming challenges with Accept and Not now, your outgoing challenge with Cancel, past rivalries with Won and Lost tags | New rivalry (pick a rival from Friends or Everyone, pick length, see the stakes) |
-| You | `/(tabs)/you` | The You title has a red underline and a tilted snapshot of the winking fries mascot. The line draws in, the photo pops into place and the flash appears once per launch (0.6 s, static on return or with Reduce Motion). Profile card (avatar, name, username, chosen title), stats (total points, friends rank, Everyone rank, visits, total spent, top chain), badge grid with progress on locked badges | Settings: reminder time, notifications, show me on the Everyone leaderboard, privacy policy, blocked users, delete account |
+| You | `/(tabs)/you` | The You title has a red underline and a tilted snapshot of the winking fries mascot. The line draws in, the photo pops into place and the flash appears once per launch (0.6 s, static on return or with Reduce Motion). Profile card (avatar, name, username, chosen title), stats (total points, friends rank, Everyone rank, visits, total spent, top chain), badge grid with progress on locked badges | Settings: profile photo, reminder time, notifications, show me on the Everyone leaderboard, privacy policy, blocked users, delete account |
 
 Other screens:
 
@@ -224,6 +226,14 @@ Six badges, awarded only by the server from counted visits (held and removed vis
 - Each player is judged on their own friends board, so two people in different friend groups can both hold Drive-Thru Demon.
 - An hourly job (`refresh-weekly-badges`) clears Drive-Thru Demon at the Monday rollover, since the weekly board resets without any visit.
 - Checks run when a visit is counted, held, released or removed, when friends are added, removed or blocked, and when scoring is turned off or on (`supabase/migrations/20261220020000_badge_awards.sql`, `20261220030000_weekly_demon_champ.sql`). Permanent badges stay even if the visit that earned them is later removed.
+
+### Profile photos
+
+- Settings → Profile photo: choose from the library or take one (square crop), or remove it. The app resizes to 512 px JPEG, which also drops EXIF and location.
+- The photo goes to the private `avatar-uploads/{user_id}/` folder, then `set-avatar` checks it with AWS Rekognition. Any moderation label at 50% confidence or more rejects it: explicit or suggestive content, swimwear or underwear, violence, gore, drugs, tobacco, alcohol, gambling, rude gestures and hate symbols. Rejected uploads are deleted and the user sees "That photo can't be used. Pick a different one." Approved photos are copied to `avatars/{user_id}/{uuid}.jpg` and set as `profiles.avatar_path`.
+- Fails closed: if moderation isn't configured or errors, nothing is published. Ten tries a day per user; every check is logged in `avatar_checks` (labels kept, never the photo).
+- **Friends only.** The owner and accepted friends see the photo (`friend_avatars()` plus storage policies on `can_see`, excluding blocked pairs). Strangers on Everyone, stranger rivals, search results and requests keep the color-and-initial avatar, matching the public-card rule.
+- Deleting the account removes both folders.
 
 ### The feed
 
@@ -336,7 +346,7 @@ These table groups cover the MVP; every table has row-level security, and only t
 
 | Table | Key columns | Who can read | Who can write |
 | --- | --- | --- | --- |
-| `profiles` | `id` (= auth user id), `username` (unique), `first_name`, `avatar_tone` (a theme avatar tone), `title_badge_id`, `total_points`, `streak_days`, `last_visit_day`, `created_at` | Self and accepted friends (everyone else only through the public-card functions) | Created by `validate-profile`; self may change only `avatar_tone`; title via `set_title`; points and streak by the server |
+| `profiles` | `id` (= auth user id), `username` (unique), `first_name`, `avatar_tone` (a theme avatar tone), `avatar_path` (approved photo, set only by `set-avatar`), `title_badge_id`, `total_points`, `streak_days`, `last_visit_day`, `created_at` | Self and accepted friends (everyone else only through the public-card functions) | Created by `validate-profile`; self may change only `avatar_tone`; title via `set_title`; points and streak by the server |
 | `profile_private` | `id`, `birth_year` (null for Apple and Google), `reminder_time` (null = off), `show_on_everyone` (default true), `scoring_enabled` (false after 3 strikes) | Self only | Self may change `reminder_time` and `show_on_everyone`; the rest by the server |
 | `friendships` | `id`, `requester_id`, `addressee_id`, `status` (pending, accepted, blocked), `created_at`. One row per pair; for a block, the requester is the blocker | Both parties (a block row only by the blocker) | Only through `send_friend_request`, `respond_friend_request`, `remove_friend`, `block_user`, `unblock_user` |
 | `visits` | `id`, `user_id`, `chain`, `purchased_at`, `points`, `status` (counted, held, removed), `created_at` (capture time; decides the board period). The receipt migration adds `photo_path`, `photo_phash` and `check_failures` in server-only columns or tables | Self; friends see counted visits only | Edge Function only |
