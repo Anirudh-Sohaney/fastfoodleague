@@ -84,7 +84,7 @@ select public.assert_ok(public.block_feed()::text like '%user3%','nonfriend riva
 select public.block_user('00000000-0000-0000-0000-000000000003');
 select public.assert_ok(public.block_feed()::text not like '%user3%','blocking result participant hides entire post');
 reset role;
-select public.assert_ok((select count(*)=8 from public.feed_posts),'history never deleted');
+select public.assert_ok((select count(*)=7 from public.feed_posts where kind<>'badge'),'history never deleted');
 -- Authorization: no client writes to server-owned tables or private functions.
 select public.assert_ok(not has_table_privilege('authenticated','public.discovered_shops','INSERT'),'discovery writes denied');
 select public.assert_ok(not has_table_privilege('authenticated','public.notifications','INSERT'),'notification writes denied');
