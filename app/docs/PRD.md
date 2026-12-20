@@ -122,7 +122,7 @@ Support Dynamic Type: sizes scale with the system setting; layouts wrap instead 
 
 - Built-in React Native `Animated` and `LayoutAnimation` for everyday UI motion. Reanimated for the Power Day fire, the stakes screen's versus entrance, and the new-rivalry step transitions, so those run on the UI thread.
 - Every animation respects Reduce Motion: it either jumps to the end state or doesn't run.
-- Examples: the sign-in / sign-up switch slides its red pill; the tab bar's highlight pill slides between tabs; leaderboard rows glide to new ranks when the period changes; new-rivalry steps slide like a stack push (forward from the right, back from the left, 300 ms) and cross-fade into the stakes step.
+- Examples: the sign-in / sign-up switch slides its red pill; the tab bar's highlight pill slides between tabs; the leaderboard fades quickly between boards and periods (each board and period is built once and kept, so switching never rebuilds the rows); new-rivalry steps slide like a stack push (forward from the right, back from the left, 300 ms) and cross-fade into the stakes step.
 
 ### Tab bar
 
@@ -408,13 +408,18 @@ Status as of December 20, 2026. Update this list as items finish; the Build orde
    - **In-app notifications — implemented for social events and badges:** self-only table, server event triggers, seven-day listing/read RPCs and bell count. Own counted-log notifications remain a documented `TODO(receipt-pipeline)` hook: receipt submission will create them already read with the owner's chain, total and points. Receipt scanning/submission, receipt-related badge awarding and reported-receipt holds are not part of this connection work.
    - **Realtime — implemented:** new feed/notification rows trigger RPC refreshes, with friendship and rivalry invalidation too; raw rows never supply UI content. Server-side chain normalization and parity tests keep shops consistent.
    - **Demo — retained:** dev “Skip login” keeps all sample gameplay and demo receipt logging. Real accounts show a receipt-scanning placeholder and cannot quote or log sample receipts or award points locally.
-3. **Badge rules — done.** The server awards all five badges (see Badges) through triggers on visits, friendships and scoring, applied to the hosted project and covered by local Postgres scenarios. They start firing once receipt scanning writes counted visits.
-4. **Receipt scanning pipeline.** ML Kit on the phone, chain parsers, image compression and upload, and `submit-receipt` with every Fake receipt defense check and points, including Power Day multipliers. Includes the hourly photo cleanup job. Decide first whether the phone runs ML Kit or only the server reads the receipt.
+3. **Badge rules — done.** The server awards all six badges (see Badges) through triggers on visits, friendships and scoring, applied to the hosted project and covered by local Postgres scenarios. They start firing once receipt scanning writes counted visits.
+4. **Profile photos — built, waiting on a moderation service.** The app side (Settings → Profile photo, friends-only display), the storage buckets and policies, `friend_avatars()` and the `set-avatar` Edge Function are done, and the migration is live. Not yet working for real accounts because no moderation service is connected, and `set-avatar` refuses every photo until one is (fails closed). Remaining:
+   - AWS Rekognition needs an AWS account with a payment card, which we're not adding yet. Revisit then, or pick a no-card option: Sightengine's free plan (2,000 operations a month; check whether it needs a card and how many operations one photo uses) or OpenAI's free moderation endpoint (images: sexual, violence, self-harm only). Swapping services only touches `set-avatar`.
+   - Add the service's keys as Edge Function secrets, then deploy `set-avatar` and the updated `delete-account` (both still undeployed), and test a real upload end to end.
+   - Show friends' photos on the Rivals tab too (skipped while its redesign was uncommitted).
+   - Needs a new development build (expo-image-picker, expo-image, expo-image-manipulator are native); the simulator build was started December 20, 2026.
+5. **Receipt scanning pipeline.** ML Kit on the phone, chain parsers, image compression and upload, and `submit-receipt` with every Fake receipt defense check and points, including Power Day multipliers. Includes the hourly photo cleanup job. Decide first whether the phone runs ML Kit or only the server reads the receipt.
 
 **Before launch:**
 
-5. **Push notifications** for friend logs and rivalries (push tokens, sending from the server, saving the Settings toggles).
-6. **Launch prep.** Sentry, invite links (`fastfoodleague.live/i/<username>`), update the outdated Expo packages `expo-doctor` reports, then the TestFlight build, store listings, age rating and screenshots.
+6. **Push notifications** for friend logs and rivalries (push tokens, sending from the server, saving the Settings toggles).
+7. **Launch prep.** Sentry, invite links (`fastfoodleague.live/i/<username>`), update the outdated Expo packages `expo-doctor` reports, then the TestFlight build, store listings, age rating and screenshots.
 
 ## Launch roadmap
 
