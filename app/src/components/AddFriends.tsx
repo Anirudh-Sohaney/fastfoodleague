@@ -21,7 +21,8 @@ export function AddFriends({ onboarding = false }: { onboarding?: boolean }) {
   const store = useGameplayStore();
   const [q, setQ] = useState('');
   const [copied, setCopied] = useState(false);
-  const link = `fastfoodleague.live/i/${store.me.username}`;
+  // Everyone gets the same link: the website. Friends find you in the app by username.
+  const link = 'fastfoodleague.live';
 
   const query = q.trim().toLowerCase().replace(/^@/, '');
   const search = usePlayerSearch(query);
@@ -32,7 +33,7 @@ export function AddFriends({ onboarding = false }: { onboarding?: boolean }) {
     : store.strangers.filter((p) => !store.incomingRequests.some((r) => r.id === p.id));
 
   const share = async () => {
-    const r = await Share.share({ message: `Join my Fast Food League. https://${link}` });
+    const r = await Share.share({ message: `Join my Fast Food League. https://${link}\nAdd me: @${store.me.username}` });
     if (r.action === Share.sharedAction) store.markInviteSent();
   };
   const copy = async () => {
