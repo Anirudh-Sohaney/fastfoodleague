@@ -1,7 +1,7 @@
 import { useIsFocused } from 'expo-router';
 import { memo, useEffect, useMemo, useState } from 'react';
-import { Animated, Easing, Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
-import { useSharedValue } from 'react-native-reanimated';
+import { Animated, AppState, Easing, Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSharedValue, type SharedValue } from 'react-native-reanimated';
 import { BlockLandscape, SceneryProp, sceneryProps, type DayNight } from '@/components/BlockLandscape';
 import { BlockCamera } from '@/components/BlockCamera';
 import { Press } from '@/components/ui';
@@ -89,25 +89,37 @@ export const BlockMap = memo(function BlockMap(props: MapProps) {
   const dragged = useSharedValue(false);
   const focused = useIsFocused();
   const reduced = useReducedMotion();
-  const move = focused && !reduced;
+  const [foreground, setForeground] = useState(() => AppState.currentState !== 'background');
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => setForeground(state !== 'background'));
+    return () => subscription.remove();
+  }, []);
+  const move = focused && foreground && !reduced;
   const drive = useLoop(14500, move);
   const bounce = useLoop(3200, move);
   // The first shop's identity seeds the layout, so a respelling never reshuffles the town.
   const seed = stops[0] ? chainKey(stops[0].chain) : '';
   const town = useMemo(() => neighborhood(stops.length, seed), [stops.length, seed]);
   const { lots, left, top, right, bottom } = town;
-  const pieces = useMemo(() => sceneryProps(town), [town]);
-  // Shops and scenery share one layer, drawn back to front by where they meet the ground.
+  // Scale from a width-shaped frame so a tall full-screen map keeps the same shop size.
+  const unit = Math.max(width / 500, Math.min(height, width * 1.2) / 600);
+  // Preserve ground-y ordering, but reuse the scenery elements on focus, polls and selection.
   const order = useMemo(
     () =>
       [
-        ...pieces.map((prop) => ({ y: prop.y, prop, index: -1 })),
-        ...lots.map((lot, index) => ({ y: lot.y, prop: null, index })),
+        ...sceneryProps(town).map((prop) => ({
+          y: prop.y,
+          element: <SceneryProp key={prop.key} prop={prop} town={town} unit={unit} fade={fade} />,
+          index: -1,
+        })),
+        ...lots.map((lot, index) => ({ y: lot.y, element: null, index })),
       ].sort((a, b) => a.y - b.y),
-    [pieces, lots],
+    [town, unit, fade, lots],
   );
-  // Scale from a width-shaped frame so a tall full-screen map keeps the same shop size.
-  const unit = Math.max(width / 500, Math.min(height, width * 1.2) / 600);
+  const lifts = useMemo(() => [
+    bounce.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0, -4, 0] }),
+    bounce.interpolate({ inputRange: [0, 0.5, 1], outputRange: [-4, 0, -4] }),
+  ], [bounce]);
   const target = lots[focus] ?? { x: 0, y: 0 };
   const carX = (x: number) => (x - left - 21) * unit;
   const carY = (x: number) => (88 + (x * 88) / 150 - top - 27) * unit;
@@ -151,86 +163,118 @@ export const BlockMap = memo(function BlockMap(props: MapProps) {
           }}
         />
       )}
-      {order.map(({ prop, index }) => {
-        if (prop) return <SceneryProp key={prop.key} prop={prop} town={town} unit={unit} fade={fade} />;
-        const stop = stops[index];
-        const x = lots[index].x - left;
-        const y = lots[index].y - top;
-        const { chain, visits } = stop;
-        const kind = storefront(chain);
-        const sign = chain.replace(/^Raising Cane['’]s$/i, 'Cane’s').toUpperCase();
-        const active = selected === index;
+      {order.map(({ element, index }) => {
+        if (element) return element;
+        const { chain, visits } = stops[index];
         const first = visits[0]?.userId;
-        const second = visits.find((v) => v.userId !== first)?.userId;
-        const lift = bounce.interpolate({ inputRange: [0, 0.5, 1], outputRange: index % 2 ? [-4, 0, -4] : [0, -4, 0] });
+        const active = selected === index;
         return (
-          <Press
+          <Shop
             key={chain}
-            scaleTo={1}
-            haptics={false}
-            accessibilityLabel={`${chain}, ${visits.length} ${visits.length === 1 ? 'visit' : 'visits'}`}
-            accessibilityState={{ selected: active }}
-            onPress={() => {
-              if (!dragged.get()) onSelect(chain);
-            }}
-            style={{
-              position: 'absolute',
-              left: (x - 76) * unit,
-              top: (y - 142) * unit,
-              width: 152 * unit,
-              height: 180 * unit,
-            }}
-          >
-            {([0, 1] as const).map((mode) => (
-              <Animated.Image
-                key={mode}
-                accessible={false}
-                style={{ width: 152 * unit, height: 132 * unit, position: 'absolute', bottom: 0, opacity: mode ? fade.night : fade.day }}
-                source={shops[kind][mode]}
-              />
-            ))}
-            <Text
-              numberOfLines={1}
-              allowFontScaling={false}
-              style={[
-                styles.sign,
-                {
-                  left: 14 * unit,
-                  top: 93 * unit,
-                  width: 72 * unit,
-                  fontSize: Math.min(10, 88 / sign.length) * unit,
-                  lineHeight: 14 * unit,
-                  color: kind === 3 ? colors.surface : colors.text,
-                },
-              ]}
-            >
-              {sign}
-            </Text>
-            {(first || active) && (
-              <Animated.View
-                style={[
-                  styles.pin,
-                  {
-                    left: 49 * unit,
-                    width: 54 * unit,
-                    height: 54 * unit,
-                    transform: [{ translateY: move ? lift : 0 }],
-                  },
-                  active && styles.selected,
-                ]}
-              >
-                {first ? <BlockFace id={first} size={42 * unit} /> : <View style={styles.marker} />}
-                {second && (
-                  <View style={styles.second}>
-                    <BlockFace id={second} size={33 * unit} />
-                  </View>
-                )}
-              </Animated.View>
-            )}
-          </Press>
+            chain={chain}
+            count={visits.length}
+            first={first}
+            second={visits.find((v) => v.userId !== first)?.userId}
+            active={active}
+            x={lots[index].x - left}
+            y={lots[index].y - top}
+            unit={unit}
+            fade={fade}
+            lift={move && (first || active) ? lifts[index % 2] : 0}
+            dragged={dragged}
+            onSelect={onSelect}
+          />
         );
       })}
     </BlockCamera>
+  );
+});
+
+// Only these fields affect the shop. A fresh snapshot can replace every visit
+// object without changing a single building or visitor pin.
+type ShopProps = Pick<MapProps, 'onSelect'> & {
+  chain: string;
+  count: number;
+  first?: string;
+  second?: string;
+  active: boolean;
+  x: number;
+  y: number;
+  unit: number;
+  fade: DayNight;
+  lift: Animated.AnimatedInterpolation<number> | 0;
+  dragged: SharedValue<boolean>;
+};
+
+const Shop = memo(function Shop({
+  chain, count, first, second, active, x, y, unit, fade, lift, dragged, onSelect,
+}: ShopProps) {
+  const kind = storefront(chain);
+  const sign = chain.replace(/^Raising Cane['’]s$/i, 'Cane’s').toUpperCase();
+  return (
+    <Press
+      scaleTo={1}
+      haptics={false}
+      accessibilityLabel={`${chain}, ${count} ${count === 1 ? 'visit' : 'visits'}`}
+      accessibilityState={{ selected: active }}
+      onPress={() => {
+        if (!dragged.get()) onSelect(chain);
+      }}
+      style={{
+        position: 'absolute',
+        left: (x - 76) * unit,
+        top: (y - 142) * unit,
+        width: 152 * unit,
+        height: 180 * unit,
+      }}
+    >
+      {([0, 1] as const).map((mode) => (
+        <Animated.Image
+          key={mode}
+          accessible={false}
+          style={{ width: 152 * unit, height: 132 * unit, position: 'absolute', bottom: 0, opacity: mode ? fade.night : fade.day }}
+          source={shops[kind][mode]}
+        />
+      ))}
+      <Text
+        numberOfLines={1}
+        allowFontScaling={false}
+        style={[
+          styles.sign,
+          {
+            left: 14 * unit,
+            top: 93 * unit,
+            width: 72 * unit,
+            fontSize: Math.min(10, 88 / sign.length) * unit,
+            lineHeight: 14 * unit,
+            color: kind === 3 ? colors.surface : colors.text,
+          },
+        ]}
+      >
+        {sign}
+      </Text>
+      {(first || active) && (
+        <Animated.View
+          style={[
+            styles.pin,
+            {
+              left: 49 * unit,
+              width: 54 * unit,
+              height: 54 * unit,
+              transform: [{ translateY: lift }],
+            },
+            active && styles.selected,
+          ]}
+        >
+          {first ? <BlockFace id={first} size={42 * unit} /> : <View style={styles.marker} />}
+          {second && (
+            <View style={styles.second}>
+              <BlockFace id={second} size={33 * unit} />
+            </View>
+          )}
+        </Animated.View>
+      )}
+    </Press>
   );
 });
 

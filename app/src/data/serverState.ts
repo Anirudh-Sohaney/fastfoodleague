@@ -29,6 +29,8 @@ type ServerPost = FeedPost & { author: Person; participants?: Person[] };
 type ServerNotification = Notification & { actor: Person };
 export type Snapshot = {
   profiles: Profile[];
+  /** Older backends provide paths through friend_avatars only. */
+  avatars?: { id: string; avatar_path: string }[];
   cards: CardRow[];
   feed: ServerPost[];
   notifications: ServerNotification[];

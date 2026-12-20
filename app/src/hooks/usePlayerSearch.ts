@@ -13,18 +13,18 @@ export function usePlayerSearch(query: string, rivals = false) {
   } | null>(null);
   useEffect(() => {
     if (isDemo || query.length < 2) return;
-    let current = true;
+    const controller = new AbortController();
     const timer = setTimeout(() => {
-      searchUsers(query, rivals)
+      searchUsers(query, rivals, controller.signal)
         .then((players) => {
-          if (current) setState({ userId: me.id, query, players, error: null });
+          if (!controller.signal.aborted) setState({ userId: me.id, query, players, error: null });
         })
         .catch(() => {
-          if (current) setState({ userId: me.id, query, players: [], error: 'Search is unavailable. Try again.' });
+          if (!controller.signal.aborted) setState({ userId: me.id, query, players: [], error: 'Search is unavailable. Try again.' });
         });
     }, 250);
     return () => {
-      current = false;
+      controller.abort();
       clearTimeout(timer);
     };
   }, [isDemo, searchUsers, me.id, query, rivals]);

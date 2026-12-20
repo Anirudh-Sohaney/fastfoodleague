@@ -107,6 +107,8 @@ async function deleteExpiredPhotos(admin: Admin) {
     .select('visit_id, photo_path, visits!inner(status, created_at)')
     .not('photo_path', 'is', null)
     .lt('visits.created_at', day)
+    // Filter before LIMIT so 50 held photos can't starve every expired receipt.
+    .or(`status.neq.held,created_at.lt.${week}`, { referencedTable: 'visits' })
     .limit(50);
   const expired = (data ?? []).filter((row) => {
     const v = row.visits as unknown as { status: string; created_at: string };
@@ -170,7 +172,7 @@ Deno.serve(async (req) => {
   const name = path.split('/')[1];
   const { data: listed } = await admin.storage.from('receipts').list(user.id, { search: name, limit: 1 });
   const object = listed?.find((o) => o.name === name);
-  if (!object || new Date(object.created_at) < new Date(spent.issued_at)) return reject('photo');
+  if (!object?.created_at || !(Date.parse(object.created_at) >= Date.parse(spent.issued_at))) return reject('photo');
   const { data: file } = await admin.storage.from('receipts').download(path);
   if (!file) return reject('photo');
   const photo = new Uint8Array(await file.arrayBuffer());
@@ -208,7 +210,6 @@ Deno.serve(async (req) => {
     return json({ error: 'server' }, 500);
   }
 
-  await attempt(result.status);
-  await deleteExpiredPhotos(admin).catch(() => {});
+  await Promise.all([attempt(result.status), deleteExpiredPhotos(admin).catch(() => {})]);
   return json(result);
 });

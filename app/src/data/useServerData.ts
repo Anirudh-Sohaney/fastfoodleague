@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Alert } from 'react-native';
 import { supabase } from '@/lib/supabase';
 import type { Database } from '@/lib/database.types';
-import type { Badge, BadgeId, Photo } from './types';
+import { snapshotExtras, type SigningCache } from './snapshotExtras';
+import type { Badge, BadgeId } from './types';
 import { cardProfile, decodeSnapshot, withPhotos, type CardRow, type Snapshot } from './serverState';
 
 type Functions = Database['public']['Functions'];
@@ -25,144 +26,127 @@ export function useServerData(userId: string | null) {
   const error = failure?.userId === userId ? failure.message : null;
   const setError = useCallback((message: string | null) => setFailure({ userId, message }), [userId]);
   const account = useRef(userId);
-  const version = useRef(0);
+  const pending = useRef<AbortController | null>(null);
+  const batch = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const searchIds = useRef<string[]>([]);
-  // Signed photo URLs by storage path; re-signed only near expiry so images don't reload every refresh.
-  const signed = useRef(new Map<string, { uri: string; until: number }>());
-  const photos = useCallback(async (): Promise<Map<string, Photo>> => {
-    const out = new Map<string, Photo>();
-    // Photos are decoration: a failure here never fails the refresh.
-    const { data: rows, error: failure } = await supabase.rpc('friend_avatars');
-    if (failure || !rows) return out;
-    const now = Date.now();
-    const stale = rows.map((r) => r.avatar_path).filter((path) => (signed.current.get(path)?.until ?? 0) < now + 3600_000);
-    if (stale.length) {
-      const { data: urls } = await supabase.storage.from('avatars').createSignedUrls(stale, 86400);
-      urls?.forEach((u) => {
-        if (u.path && u.signedUrl) signed.current.set(u.path, { uri: u.signedUrl, until: now + 86400_000 });
-      });
-    }
-    rows.forEach((r) => {
-      const url = signed.current.get(r.avatar_path);
-      if (url) out.set(r.id, { uri: url.uri, key: r.avatar_path });
-    });
-    return out;
-  }, []);
+  const signed = useRef<SigningCache>(new Map());
   useLayoutEffect(() => {
     account.current = userId;
+    return () => {
+      account.current = null;
+      pending.current?.abort();
+      pending.current = null;
+      searchIds.current = [];
+      signed.current = new Map();
+    };
   }, [userId]);
-  const invalidate = useCallback(() => {
-    ++version.current;
-  }, []);
   const data = state?.userId === userId ? state.data : null;
   const refresh = useCallback(async () => {
-    if (!userId) return;
-    const ticket = ++version.current;
+    if (!userId || account.current !== userId) return;
+    // An explicit refresh after a write also covers all earlier row events.
+    clearTimeout(batch.current);
+    batch.current = undefined;
+    pending.current?.abort();
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 15000);
-    let response;
+    pending.current = controller;
+    const current = () => account.current === userId && pending.current === controller;
+    let timer = setTimeout(() => controller.abort(), 15000);
     try {
-      response = await supabase.rpc('app_snapshot').abortSignal(controller.signal);
-    } catch (failure) {
-      if (account.current === userId && ticket === version.current) setError(friendlyError(failure));
-      return;
-    } finally {
+      const { data: raw, error: failure } = await supabase.rpc('app_snapshot').abortSignal(controller.signal);
+      if (!current()) return;
+      if (failure) throw failure;
       clearTimeout(timer);
-    }
-    const { data: raw, error: failure } = response;
-    if (account.current !== userId || ticket !== version.current) return;
-    if (failure) {
-      setError(friendlyError(failure));
-      return;
-    }
-    try {
+      timer = setTimeout(() => controller.abort(), 15000);
       const snapshot = raw as unknown as Snapshot;
-      const ids = [...new Set([...snapshot.candidates.map((c) => c.id), ...searchIds.current])];
-      const [records, cards, faces] = await Promise.all([
-        supabase.rpc('rivalry_records', { ids }),
-        supabase.rpc('public_cards', { ids: searchIds.current }),
-        photos().catch(() => new Map<string, Photo>()),
-      ]);
-      if (records.error || cards.error) throw records.error ?? cards.error;
-      if (account.current !== userId || ticket !== version.current) return;
-      const decoded = withPhotos(decodeSnapshot({
-        ...snapshot,
-        cards: [...snapshot.cards, ...(cards.data ?? [])],
-        records: { ...snapshot.records, ...(records.data as Snapshot['records']) },
-      }), faces);
+      const { cards, records, faces } = await snapshotExtras(
+        supabase, snapshot, searchIds.current, signed.current, controller.signal,
+      );
+      if (!current()) return;
+      const decoded = withPhotos(decodeSnapshot({ ...snapshot, cards, records }), faces);
       if (!decoded.profiles.some((p) => p.id === userId)) throw new Error('missing_profile');
       setState({ userId, data: decoded });
       setError(null);
     } catch (failure) {
-      if (account.current === userId && ticket === version.current) setError(friendlyError(failure));
+      controller.abort();
+      if (current()) setError(friendlyError(failure));
+    } finally {
+      clearTimeout(timer);
+      if (current()) pending.current = null;
     }
-  }, [userId, setError, photos]);
+  }, [userId, setError]);
 
   useEffect(() => {
     if (!userId) return;
     let closed = false;
     const refetch = () => {
-      if (!closed) void refresh().catch((e) => setError(friendlyError(e)));
+      if (closed) return;
+      clearTimeout(batch.current);
+      batch.current = undefined;
+      if (AppState.currentState !== 'background') void refresh();
+    };
+    // A single write can change several subscribed rows. Bound the wait from
+    // the first event so a sustained stream cannot keep delaying the refresh.
+    const schedule = () => {
+      if (!closed && batch.current === undefined) batch.current = setTimeout(refetch, 100);
     };
     refetch();
     const channel = supabase.channel(`league:${userId}`);
     // Treat rows strictly as invalidation signals. Only the RPC may supply display data.
     for (const table of ['feed_posts', 'notifications', 'friendships', 'rivalries']) {
-      channel.on('postgres_changes', { event: '*', schema: 'public', table }, refetch);
+      channel.on('postgres_changes', { event: '*', schema: 'public', table }, schedule);
     }
     channel.subscribe((status) => {
-      if (status === 'SUBSCRIBED') refetch();
+      if (status === 'SUBSCRIBED') schedule();
     });
     const appState = AppState.addEventListener('change', (s) => {
       if (s === 'active') refetch();
     });
     // Also cover missed reconnects, title expiry, midnight locks and server-side opt-outs.
-    const interval = setInterval(() => {
-      if (AppState.currentState !== 'background') refetch();
-    }, 30000);
+    const interval = setInterval(refetch, 30000);
     return () => {
       closed = true;
-      invalidate();
-      searchIds.current = [];
+      clearTimeout(batch.current);
+      batch.current = undefined;
       setState(null);
       clearInterval(interval);
       appState.remove();
       void supabase.removeChannel(channel);
     };
-  }, [userId, refresh, setError, invalidate]);
+  }, [userId, refresh]);
 
   const mutate = useCallback(
     async <K extends keyof Functions>(name: K, args: RpcArgs<K>): Promise<boolean> => {
-      const id = account.current;
-      if (!id) return false;
+      const id = userId;
+      if (!id || account.current !== id) return false;
       try {
         const { error: failure } = await supabase.rpc(name, args as Functions[K]['Args']);
         if (failure) throw failure;
         if (account.current !== id) return false;
         await refresh();
-        return true;
+        return account.current === id;
       } catch (failure) {
         if (account.current === id) Alert.alert('Couldn’t save', friendlyError(failure));
         return false;
       }
     },
-    [refresh],
+    [refresh, userId],
   );
   const search = useCallback(
-    async (query: string, rivals = false) => {
-      if (!userId) return [];
+    async (query: string, rivals: boolean, signal: AbortSignal) => {
+      if (!userId || account.current !== userId || signal.aborted) return [];
       const id = userId;
       const response = rivals
-        ? await supabase.rpc('rival_candidates', { query })
-        : await supabase.rpc('search_users', { query });
+        ? await supabase.rpc('rival_candidates', { query }).abortSignal(signal)
+        : await supabase.rpc('search_users', { query }).abortSignal(signal);
+      if (account.current !== id || signal.aborted) return [];
       if (response.error) throw new Error('Search is unavailable. Try again.');
-      if (account.current !== id) return [];
       const profiles = (response.data as unknown as CardRow[]).map(cardProfile);
+      if (!profiles.length) return [];
       const { data: records, error: recordFailure } = rivals
-        ? await supabase.rpc('rivalry_records', { ids: profiles.map((p) => p.id) })
+        ? await supabase.rpc('rivalry_records', { ids: profiles.map((p) => p.id) }).abortSignal(signal)
         : { data: {}, error: null };
+      if (account.current !== id || signal.aborted) return [];
       if (recordFailure) throw new Error('Search is unavailable. Try again.');
-      if (account.current !== id) return [];
       searchIds.current = [...new Set([...searchIds.current, ...profiles.map((p) => p.id)])].slice(-60);
       setState((current) => {
         if (!current || current.userId !== id) return current;
@@ -179,14 +163,16 @@ export function useServerData(userId: string | null) {
     },
     [userId],
   );
-  const badgesOf = useCallback(async (target: string): Promise<Badge[]> => {
-    const { data: rows, error: failure } = await supabase.rpc('player_badges', { target });
+  const badgesOf = useCallback(async (target: string, signal: AbortSignal): Promise<Badge[]> => {
+    if (!userId || account.current !== userId) return [];
+    const { data: rows, error: failure } = await supabase.rpc('player_badges', { target }).abortSignal(signal);
+    if (signal.aborted || account.current !== userId) return [];
     if (failure) throw new Error('Badges are unavailable. Try again.');
     return rows.map((b) => ({ id: b.id as BadgeId, name: b.name, description: b.description, earnedAt: b.earned_at, progress: null }));
-  }, []);
+  }, [userId]);
   const save = useCallback(async (write: () => PromiseLike<{ error: unknown }>) => {
-    const id = account.current;
-    if (!id) return false;
+    const id = userId;
+    if (!id || account.current !== id) return false;
     try {
       const { error } = await write();
       if (error) throw error;
@@ -196,6 +182,9 @@ export function useServerData(userId: string | null) {
       if (account.current === id) Alert.alert('Couldn’t save', friendlyError(failure));
       return false;
     }
-  }, []);
-  return { data, error, refresh, mutate, search, badgesOf, save, loading: !!userId && !data && !error };
+  }, [userId]);
+  return useMemo(
+    () => ({ data, error, refresh, mutate, search, badgesOf, save, loading: !!userId && !data && !error }),
+    [data, error, refresh, mutate, search, badgesOf, save, userId],
+  );
 }

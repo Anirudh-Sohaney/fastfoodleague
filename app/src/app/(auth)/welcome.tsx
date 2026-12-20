@@ -110,7 +110,7 @@ export default function Welcome() {
       if (res?.ok) router.push(next);
       else setEmailError(res?.message ?? 'Couldn’t reach the server. Try again.');
     } catch {
-      setEmailError('Something went wrong. Try again.');
+      setEmailError('Couldn’t send the code. Check your connection and try again.');
     } finally {
       setSending(false);
     }
@@ -213,7 +213,8 @@ export default function Welcome() {
           <StickerButton label={sending ? 'Sending code…' : cta} disabled={!ready} onPress={submit} />
         </Reveal>
 
-        <Reveal order={4} style={{ gap: space.md }}>
+        {/* Hidden for real accounts until Apple and Google sign-in work (needs the device build). */}
+        {supabaseConfigured ? null : <Reveal order={4} style={{ gap: space.md }}>
           <View style={styles.or}>
             <View style={styles.rule} />
             <Text style={styles.orText}>or</Text>
@@ -234,7 +235,7 @@ export default function Welcome() {
             fg={colors.surface}
             style={{ marginTop: space.sm }}
           />
-        </Reveal>
+        </Reveal>}
 
         <Reveal order={5}>
           <Text style={styles.legal}>

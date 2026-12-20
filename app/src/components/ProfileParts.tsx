@@ -102,16 +102,18 @@ export function StatTile({
 }
 
 // How to earn each badge, in full. The server decides who has them; this is only the explanation.
-const badgeHowTo: Record<BadgeId, { earn: string; keep: string }> = {
-  'big-spender': { earn: 'Log one order that totals $30 or more.', keep: 'Yours for good once earned.' },
+const badgeHowTo: Record<BadgeId, { short: string; earn: string; keep: string }> = {
+  'big-spender': { short: '$30+ order', earn: 'Log one order that totals $30 or more.', keep: 'Yours for good once earned.' },
   'drive-thru-demon': {
+    short: '#1 this week',
     earn: "Be #1 on your friends' board this week, with at least one friend on it. Weeks start Monday.",
     keep: "It moves when a friend passes you or a new week starts and you're not on top. Take #1 back to earn it again.",
   },
-  'baja-blast-addict': { earn: 'Log 5 Taco Bell runs within any 7 days.', keep: 'Yours for good once earned.' },
-  'loyal-soldier': { earn: 'Log 10 runs at the same chain.', keep: 'Yours for good once earned.' },
-  'the-tourist': { earn: 'Log runs at 10 different chains.', keep: 'Yours for good once earned.' },
+  'baja-blast-addict': { short: '5 Taco Bell in 7 days', earn: 'Log 5 Taco Bell runs within any 7 days.', keep: 'Yours for good once earned.' },
+  'loyal-soldier': { short: '10 at one chain', earn: 'Log 10 runs at the same chain.', keep: 'Yours for good once earned.' },
+  'the-tourist': { short: '10 chains', earn: 'Log runs at 10 different chains.', keep: 'Yours for good once earned.' },
   'heavyweight-champ': {
+    short: '#1 everyone',
     earn: 'Be #1 on the Everyone board, all time. Only one player in the whole app holds it.',
     keep: 'When someone passes you, it goes to them.',
   },
@@ -166,7 +168,7 @@ export function BadgeGrid({ badges, details = true }: { badges: Badge[]; details
                 </Text>
               </View>
             ) : (
-              <Text style={styles.badgeMeta}>Reach #1</Text>
+              <Text style={styles.badgeMeta}>{badgeHowTo[b.id].short}</Text>
             )}
           </Press>
         );

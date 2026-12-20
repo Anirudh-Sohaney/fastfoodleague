@@ -49,7 +49,7 @@ export default function Rivals() {
   return (
     <Screen>
       <RivalsTitle
-        right={lock ? undefined : <Button label="New rivalry" icon={Plus} compact onPress={() => router.push('/rivalry/new')} />}
+        right={lock || active.length === 0 ? undefined : <Button label="New rivalry" icon={Plus} compact onPress={() => router.push('/rivalry/new')} />}
       />
 
       {active.length === 0 ? (

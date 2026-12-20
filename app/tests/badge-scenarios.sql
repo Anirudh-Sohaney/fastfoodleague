@@ -116,12 +116,16 @@ update public.profiles set avatar_path = pg_temp.uid(1) || '/b.jpg' where id = p
 select set_config('request.jwt.claim.sub', pg_temp.uid(7)::text, true);
 select pg_temp.ok(exists (select 1 from public.friend_avatars() where id = pg_temp.uid(6)), 'friends see each other''s photo');
 select pg_temp.ok(not exists (select 1 from public.friend_avatars() where id = pg_temp.uid(1)), 'strangers never get a photo');
+select pg_temp.ok(public.app_snapshot()->'avatars' = jsonb_build_array(
+  jsonb_build_object('id',pg_temp.uid(6),'avatar_path',pg_temp.uid(6) || '/a.jpg')),
+  'snapshot includes only authorized photo paths');
 insert into public.friendships (requester_id, addressee_id, status) values (pg_temp.uid(6), pg_temp.uid(7), 'blocked')
   on conflict do nothing;
 update public.friendships set status = 'blocked', requester_id = pg_temp.uid(6), addressee_id = pg_temp.uid(7)
   where least(requester_id, addressee_id) = least(pg_temp.uid(6), pg_temp.uid(7))
     and greatest(requester_id, addressee_id) = greatest(pg_temp.uid(6), pg_temp.uid(7));
 select pg_temp.ok(not exists (select 1 from public.friend_avatars() where id = pg_temp.uid(6)), 'blocking hides the photo');
+select pg_temp.ok(public.app_snapshot()->'avatars' = '[]'::jsonb, 'blocking also hides the snapshot photo');
 -- Permanent badges stay when the visit that earned them is removed.
 update public.visits set status = 'removed' where user_id = pg_temp.uid(4) and chain = 'Pizza Hut';
 select pg_temp.ok(pg_temp.has(4, 'the-tourist'), 'permanent badges stay');

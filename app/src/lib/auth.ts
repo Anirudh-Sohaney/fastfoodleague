@@ -71,8 +71,8 @@ export async function verifyCode(email: string, code: string): Promise<Result> {
 }
 
 /** The signed-in user's profile, or null when they haven't finished sign-up. Throws on network errors. */
-export async function fetchMyProfile(): Promise<MyProfile | null> {
-  const { data, error } = await supabase.rpc('get_my_profile');
+export async function fetchMyProfile(signal: AbortSignal): Promise<MyProfile | null> {
+  const { data, error } = await supabase.rpc('get_my_profile').abortSignal(signal);
   if (error) throw error;
   return data?.[0] ?? null;
 }
@@ -100,7 +100,7 @@ export async function saveProfile(input: { firstName: string; username: string; 
     case 'birth_year_required':
       return { ok: false, message: 'Add your birth year first.' };
     default:
-      return { ok: false, message: 'Something went wrong. Try again.' };
+      return { ok: false, message: 'Couldn’t save your profile. Try again.' };
   }
 }
 

@@ -130,8 +130,8 @@ export default function Log() {
       return show({ title: 'Couldn’t send the receipt', body: 'Check your connection and try again.', action: 'Try again', onPress: send });
     }
     const outcome = await submitReceipt(store.me.id, token.token, read.photo, read.receipt, read.text);
-    // Each token is spent by one submission, whatever the answer; get the next one now.
-    tokenRef.current = captureToken();
+    // Only retry and rescan stay in the camera and need a fresh token.
+    tokenRef.current = outcome.kind === 'counted' || outcome.kind === 'held' ? null : captureToken();
     switch (outcome.kind) {
       case 'counted':
         haptic.success();

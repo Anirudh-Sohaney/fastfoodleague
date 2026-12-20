@@ -36,7 +36,8 @@ export default function You() {
       <StatStrip
         items={[
           { value: String(me.totalPoints), label: 'Points', accent: true },
-          { value: `#${commas(rank)}`, label: 'Friends' },
+          // No friends yet: a rank of #1 out of one means nothing.
+          { value: store.profiles.some((p) => p.id !== me.id) ? `#${commas(rank)}` : '–', label: 'Friends' },
           { value: `#${commas(everyoneRank)}`, label: 'Everyone' },
         ]}
         footer={[

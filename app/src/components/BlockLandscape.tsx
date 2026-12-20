@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { Animated, StyleSheet } from 'react-native';
+import { Animated, Image, StyleSheet } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import type { neighborhood } from '@/lib/block';
 import { blockTerrain } from '@/theme/tokens';
@@ -161,7 +161,7 @@ export const BlockLandscape = memo(function BlockLandscape({
       // The ground is opaque: day stays put and night fades over it, so nothing shows through mid-fade.
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: mode === 'day' ? 1 : fade.night }]}>
         {tiles.map((t) => (
-          <Animated.Image accessible={false} key={t.key} source={ground} style={t.style} />
+          <Image accessible={false} key={t.key} source={ground} style={t.style} />
         ))}
         <Svg
           style={StyleSheet.absoluteFill}

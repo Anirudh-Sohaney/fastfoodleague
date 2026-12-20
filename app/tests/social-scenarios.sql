@@ -18,6 +18,9 @@ set request.jwt.claim.sub='00000000-0000-0000-0000-000000000001';
 select public.assert_ok(public.list_notifications()->0->>'text'='accepted your friend request','accept notification');
 select public.assert_ok(jsonb_array_length(public.app_snapshot()->'profiles')=2,'snapshot self plus friend');
 select public.assert_ok(jsonb_array_length(public.rival_candidates())=2,'stranger candidates');
+select public.assert_ok((select bool_and(s.snap->'records' ? (c->>'id'))
+  from (select public.app_snapshot() snap) s, lateral jsonb_array_elements(s.snap->'candidates') c),
+  'all candidate records arrive with the snapshot');
 select public.assert_ok((select count(*)=3 from public.search_users('user')),'search');
 select public.create_rivalry('00000000-0000-0000-0000-000000000002',3);
 select public.assert_ok((select reason='outgoing' from public.my_rivalry_lock()),'outgoing lock');
@@ -50,6 +53,15 @@ set role authenticated;
 set request.jwt.claim.sub='00000000-0000-0000-0000-000000000001';
 select public.assert_ok(jsonb_array_length(public.block_feed())=4,'only counted self/friend recent plus badge and result');
 select public.assert_ok((select count(*)=1 from public.discovered_shops),'canonical chain dedup');
+select public.assert_ok((public.board_view('everyone','all')->>'toPass')::int=19,'gap from visible predecessor');
+reset role;
+do $$ declare before_refresh bigint := currval('public.discovered_shops_discovery_order_seq');
+begin
+  perform public.block_feed();
+  perform public.assert_ok(currval('public.discovered_shops_discovery_order_seq')=before_refresh,
+    'refresh does not allocate new lots for known shops');
+end $$;
+set role authenticated;
 select public.assert_ok(public.block_feed()::text not like '%SECRET_STORE%' and public.block_feed()::text not like '%total_cents%','feed excludes sensitive fields');
 select public.assert_ok((select count(*)=0 from public.visit_details where user_id<>'00000000-0000-0000-0000-000000000001'),'private spend RLS');
 select public.assert_ok((select count(*)=1 from public.profile_stats('00000000-0000-0000-0000-000000000002')),'friend aggregate spend');

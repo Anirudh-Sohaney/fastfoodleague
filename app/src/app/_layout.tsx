@@ -10,14 +10,14 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Text, View } from 'react-native';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AnimatedSplash, SPLASH_IMAGES } from '@/components/AnimatedSplash';
 import { SplashRevealContext } from '@/components/SplashReveal';
 import { StoreProvider, useGameplayStore, useStore } from '@/data/store';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { clearReminder, syncReminder } from '@/lib/reminder';
-import { colors, space, type } from '@/theme/tokens';
-import { Button } from '@/components/ui';
+import { colors, radius, space, type } from '@/theme/tokens';
+import { Button, Press } from '@/components/ui';
 
 export const unstable_settings = { anchor: '(tabs)' };
 
@@ -81,9 +81,11 @@ function SplashLayer({ onReveal, onDone }: { onReveal: () => void; onDone: () =>
 function RootStack() {
   const { session, auth, backend, signOut } = useGameplayStore();
   const reducedMotion = useReducedMotion();
+  const insets = useSafeAreaInsets();
   // Wait (under the splash) until the saved sign-in is checked, so a signed-in user never sees Welcome flash.
   if (!auth.ready) return null;
-  if (session.signedIn && backend && (backend.loading || backend.error)) {
+  // Full-screen error only before any data exists; a failed background refresh keeps the screens.
+  if (session.signedIn && backend && (backend.loading || (backend.error && !backend.ready))) {
     return <View style={{ flex: 1, justifyContent: 'center', padding: space.screen, gap: space.lg }}>
       {backend.loading ? <ActivityIndicator color={colors.primary} /> : <>
         <Text style={type.body}>{backend.error}</Text>
@@ -134,6 +136,16 @@ function RootStack() {
           <Stack.Screen name="settings/blocked" />
         </Stack.Protected>
       </Stack>
+      {session.signedIn && backend?.error && backend.ready ? (
+        <Press
+          onPress={() => { void backend.refresh(); }}
+          accessibilityRole="button"
+          accessibilityLabel="Couldn't refresh. Try again"
+          style={{ position: 'absolute', top: insets.top + space.sm, alignSelf: 'center', backgroundColor: colors.text, borderRadius: radius.pill, paddingHorizontal: space.lg, paddingVertical: space.sm }}
+        >
+          <Text style={[type.bodySmall, { color: colors.surface }]}>Couldn’t refresh · Try again</Text>
+        </Press>
+      ) : null}
     </>
   );
 }

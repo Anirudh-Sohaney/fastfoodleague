@@ -6,27 +6,29 @@ import { useGameplayStore } from '@/data/store';
 import type { Badge } from '@/data/types';
 import { type } from '@/theme/tokens';
 
-// Last loaded badges per player, so reopening a card shows them at once (refreshed behind).
-const cache = new Map<string, Badge[]>();
+// The loader belongs to one signed-in session. A different viewer may not see the same badges.
+type Loader = ReturnType<typeof useGameplayStore>['playerBadges'];
+const cache = new WeakMap<Loader, Map<string, Badge[]>>();
 
 /** Earned badges of another player, loaded when their profile or card opens. */
 export function PlayerBadges({ id, label = true }: { id: string; label?: boolean }) {
   const { playerBadges } = useGameplayStore();
-  const [loaded, setLoaded] = useState<{ id: string; badges: Badge[] | null } | null>(null);
+  const [loaded, setLoaded] = useState<{ loader: Loader; id: string; badges: Badge[] | null } | null>(null);
   useEffect(() => {
-    let live = true;
-    playerBadges(id).then(
+    const controller = new AbortController();
+    playerBadges(id, controller.signal).then(
       (badges) => {
-        cache.set(id, badges);
-        if (live) setLoaded({ id, badges });
+        if (controller.signal.aborted) return;
+        const entries = cache.get(playerBadges) ?? new Map<string, Badge[]>();
+        entries.set(id, badges);
+        cache.set(playerBadges, entries);
+        setLoaded({ loader: playerBadges, id, badges });
       },
-      () => live && setLoaded({ id, badges: null }),
+      () => !controller.signal.aborted && setLoaded({ loader: playerBadges, id, badges: null }),
     );
-    return () => {
-      live = false;
-    };
+    return () => controller.abort();
   }, [id, playerBadges]);
-  const badges = loaded?.id === id ? loaded.badges : cache.get(id);
+  const badges = loaded?.loader === playerBadges && loaded.id === id ? loaded.badges : cache.get(playerBadges)?.get(id);
   if (badges === undefined) return null;
   return (
     <>

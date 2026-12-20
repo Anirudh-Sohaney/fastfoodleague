@@ -52,13 +52,13 @@ const SIGNED_OUT: Session = { signedIn: false, firstName: '', username: '', birt
 
 type Store = {
   isDemo: boolean;
-  backend: null | { loading: boolean; error: string | null; refresh: () => Promise<void> };
+  backend: null | { loading: boolean; ready: boolean; error: string | null; refresh: () => Promise<void> };
   boards: Boards | null;
   records: Record<string, RecordCount> | null;
   candidates: Profile[];
-  searchUsers: (query: string, rivals?: boolean) => Promise<Profile[]>;
+  searchUsers: (query: string, rivals: boolean, signal: AbortSignal) => Promise<Profile[]>;
   /** Another player's earned badges (anyone the viewer can see on a board). */
-  playerBadges: (id: string) => Promise<Badge[]>;
+  playerBadges: (id: string, signal: AbortSignal) => Promise<Badge[]>;
   session: Session;
   me: Profile;
   profiles: Profile[];
@@ -130,6 +130,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session>(SIGNED_OUT);
   const [authState, setAuthState] = useState<AuthState>({ ready: !supabaseConfigured, needsProfile: null, resume: false });
   const userIdRef = useRef<string | null>(null);
+  const profileLoad = useRef<{
+    id: string;
+    controller: AbortController;
+    result: ReturnType<Store['refreshProfile']>;
+  } | null>(null);
   const [realUserId, setRealUserId] = useState<string | null>(null);
   const server = useServerData(realUserId);
   const [invitesSent, setInvitesSent] = useState(0);
@@ -269,6 +274,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     finishOnboarding: () => setSession((s) => ({ ...s, onboarded: true })),
     markInviteSent: () => setInvitesSent((n) => n + 1),
     signOut: () => {
+      profileLoad.current?.controller.abort();
       userIdRef.current = null;
       setRealUserId(null);
       setSession(SIGNED_OUT);
@@ -445,40 +451,67 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       s = null;
     }
     if (!s) {
+      profileLoad.current?.controller.abort();
       userIdRef.current = null;
       setRealUserId(null);
       setSession(SIGNED_OUT);
       setAuthState({ ready: true, needsProfile: null, resume: false });
       return 'needsProfile' as const;
     }
-    try {
-      const p = await Promise.race([
-        auth.fetchMyProfile(),
-        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 6000)),
-      ]);
-      if (p) {
-        applyProfile(p, isNew);
-        return 'signedIn' as const;
-      }
-      setAuthState({
-        ready: true,
-        needsProfile: s.user.app_metadata?.provider === 'email' ? 'email' : 'social',
-        resume: atLaunch,
-      });
-      return 'needsProfile' as const;
-    } catch {
-      // Offline on launch: fall back to the last profile this phone saw for the same user.
-      let p: auth.MyProfile | null = null;
-      try {
-        const cached = localStorage.getItem(PROFILE_CACHE);
-        p = cached ? (JSON.parse(cached) as auth.MyProfile) : null;
-      } catch {
-        // Unreadable cache: treat as signed out below.
-      }
-      if (p && p.id === s.user.id) applyProfile(p, false);
-      else setAuthState({ ready: true, needsProfile: null, resume: false });
-      return 'error' as const;
+    // OTP and link verification also emit SIGNED_IN. Share that lookup, but
+    // always read again after creating a profile or changing accounts.
+    if (userIdRef.current && userIdRef.current !== s.user.id) {
+      userIdRef.current = null;
+      setRealUserId(null);
+      setSession(SIGNED_OUT);
+      setAuthState({ ready: false, needsProfile: null, resume: false });
     }
+    const existing = profileLoad.current;
+    if (!isNew && existing?.id === s.user.id && !existing.controller.signal.aborted) return existing.result;
+    existing?.controller.abort();
+    const controller = new AbortController();
+    const load = async () => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const p = await Promise.race([
+          auth.fetchMyProfile(controller.signal),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error('timeout')), 6000);
+          }),
+        ]);
+        if (controller.signal.aborted || (p && p.id !== s.user.id)) return 'error' as const;
+        if (p) {
+          applyProfile(p, isNew);
+          return 'signedIn' as const;
+        }
+        setAuthState({
+          ready: true,
+          needsProfile: s.user.app_metadata?.provider === 'email' ? 'email' : 'social',
+          resume: atLaunch,
+        });
+        return 'needsProfile' as const;
+      } catch {
+        if (controller.signal.aborted) return 'error' as const;
+        // Offline on launch: fall back to the last profile this phone saw for the same user.
+        let p: auth.MyProfile | null = null;
+        try {
+          const cached = localStorage.getItem(PROFILE_CACHE);
+          p = cached ? (JSON.parse(cached) as auth.MyProfile) : null;
+        } catch {
+          // Unreadable cache: treat as signed out below.
+        }
+        if (p && p.id === s.user.id) applyProfile(p, false);
+        else setAuthState({ ready: true, needsProfile: null, resume: false });
+        return 'error' as const;
+      } finally {
+        clearTimeout(timer);
+        controller.abort();
+        if (profileLoad.current?.controller === controller) profileLoad.current = null;
+      }
+    };
+    const result = load();
+    profileLoad.current = { id: s.user.id, controller, result };
+    return result;
   }, [applyProfile]);
 
   const refreshProfile = useCallback(async (opts?: { isNew?: boolean }) => {
@@ -498,17 +531,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!supabaseConfigured) return;
+    let deferred: ReturnType<typeof setTimeout> | undefined;
     const { data } = supabase.auth.onAuthStateChange((event, s) => {
       // supabase-js: don't await other Supabase calls inside this callback; defer them.
-      if (event === 'INITIAL_SESSION') {
-        setTimeout(() => loadSession(s, false, true), 0);
-      } else if (event === 'SIGNED_OUT') {
-        setTimeout(() => loadSession(null), 0);
-      } else if (event === 'SIGNED_IN' && s?.user.id !== userIdRef.current) {
-        setTimeout(() => loadSession(s), 0);
-      }
+      if (event !== 'INITIAL_SESSION' && event !== 'SIGNED_OUT' && event !== 'SIGNED_IN') return;
+      clearTimeout(deferred);
+      if (!s || s.user.id !== profileLoad.current?.id) profileLoad.current?.controller.abort();
+      deferred = setTimeout(() => {
+        if (event === 'SIGNED_IN' && s?.user.id === userIdRef.current) return;
+        void loadSession(event === 'SIGNED_OUT' ? null : s, false, event === 'INITIAL_SESSION');
+      }, 0);
     });
-    return () => data.subscription.unsubscribe();
+    return () => {
+      clearTimeout(deferred);
+      profileLoad.current?.controller.abort();
+      data.subscription.unsubscribe();
+    };
   }, [loadSession]);
 
   const gameplay = useMemo<GameplayStore>(() => ({
@@ -536,7 +574,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const nameOf = (p: Profile) => p.id === realUserId || friends.some(f => f.id === p.id) ? p.firstName : `@${p.username}`;
     return {
       ...gameplay, isDemo: false,
-      backend: { loading: server.loading, error: server.error, refresh: server.refresh },
+      backend: { loading: server.loading, ready: !!server.data, error: server.error, refresh: server.refresh },
       boards: d?.boards ?? null, records: d?.records ?? null,
       me: own ?? { id: realUserId, username: session.username, firstName: session.firstName, avatarTone: 'primary',
         title: null, totalPoints: 0, streakDays: 0, weekPoints: 0, weekVisits: 0, visitCount: 0,
@@ -587,7 +625,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         void server.save(() => supabase.from('profile_private').update({show_on_everyone:on}).eq('id',realUserId))
           .then(ok => { if(ok) { setShowOnEveryone(on); void server.refresh(); } });
       },
-      markNotificationsRead: () => { void server.mutate('mark_notifications_read', { ids: (d?.notifications ?? []).filter(n => !n.read).map(n => n.id) }); },
+      markNotificationsRead: () => {
+        const ids = (d?.notifications ?? []).filter(n => !n.read).map(n => n.id);
+        if (ids.length) void server.mutate('mark_notifications_read', { ids });
+      },
     };
   }, [realUserId, gameplay, server, serverNow, session.username, session.firstName]);
   const value = useMemo<Store>(() => ({
