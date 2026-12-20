@@ -1,3 +1,4 @@
+import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { Clock, Ellipsis, Plus, Swords } from '@/components/icons';
 import { Fragment, useState } from 'react';
@@ -19,7 +20,7 @@ import {
 } from '@/components/ui';
 import { POWER_DAY, rivalryLength, rivalryLockText } from '@/data/rules';
 import { useGameplayStore } from '@/data/store';
-import type { Rivalry } from '@/data/types';
+import type { Photo, Rivalry } from '@/data/types';
 import { dateRange, daysLeft } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
 import { colors, fonts, outline, radius, space, tugColors, type } from '@/theme/tokens';
@@ -86,7 +87,7 @@ export default function Rivals() {
               return (
                 <Card key={r.id} style={styles.challenge}>
                   <View style={styles.challengeTop}>
-                    <Avatar name={store.nameOf(them)} tone={them.avatarTone} size={44} />
+                    <Avatar name={store.nameOf(them)} tone={them.avatarTone} size={44} photo={them.photo} />
                     <View style={{ flex: 1 }}>
                       <Text style={[type.body, { color: colors.textMuted }]}>
                         <Text style={styles.strong}>{store.nameOf(them)}</Text> challenged you
@@ -121,7 +122,7 @@ export default function Rivals() {
               const them = store.profile(r.opponentId)!;
               return (
                 <Card key={r.id} style={[styles.challenge, styles.challengeTop]}>
-                  <Avatar name={store.nameOf(them)} tone={them.avatarTone} size={44} />
+                  <Avatar name={store.nameOf(them)} tone={them.avatarTone} size={44} photo={them.photo} />
                   <View style={{ flex: 1 }}>
                     <Text style={[type.body, { color: colors.textMuted }]}>
                       Waiting on <Text style={styles.strong}>{store.nameOf(them)}</Text>
@@ -202,12 +203,13 @@ function ActiveRivalry({ rivalry }: { rivalry: Rivalry }) {
       </View>
 
       <View style={styles.versus}>
-        <Side name="You" initial={store.me.firstName} points={mine} />
+        <Side name="You" initial={store.me.firstName} photo={store.me.photo} points={mine} />
         <VersusBadge />
         <Side
           right
           name={name}
           initial={name}
+          photo={them.photo}
           points={theirs}
           onPress={isFriend ? () => router.push({ pathname: '/friend/[id]', params: { id: them.id } }) : undefined}
         />
@@ -252,12 +254,15 @@ function ActiveRivalry({ rivalry }: { rivalry: Rivalry }) {
 function Side({
   name,
   initial,
+  photo,
   points,
   right,
   onPress,
 }: {
   name: string;
   initial: string;
+  /** Friends only: the server sends no photo for a stranger rival. */
+  photo?: Photo | null;
   points: number;
   right?: boolean;
   onPress?: () => void;
@@ -269,6 +274,9 @@ function Side({
           <Text style={[type.chip, !right && { color: colors.onPrimary }]}>
             {initial.replace(/^@/, '').charAt(0).toUpperCase()}
           </Text>
+          {photo ? (
+            <Image source={{ uri: photo.uri, cacheKey: photo.key }} cachePolicy="memory-disk" recyclingKey={photo.key} style={StyleSheet.absoluteFill} />
+          ) : null}
         </View>
         <Text style={[type.bodyStrong, { flexShrink: 1 }]} numberOfLines={1}>{name}</Text>
       </View>
@@ -306,7 +314,7 @@ const styles = StyleSheet.create({
   versus: { flexDirection: 'row', alignItems: 'center', paddingTop: space.lg },
   side: { alignItems: 'center', flex: 1, minWidth: 0, paddingHorizontal: space.sm },
   player: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  initial: { ...outline, width: 26, height: 26, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
+  initial: { ...outline, width: 26, height: 26, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   score: { ...type.display, fontSize: 56, lineHeight: 70, letterSpacing: -3, textAlign: 'center', width: '100%' },
   lead: { ...type.title, textAlign: 'center', fontSize: 18, paddingHorizontal: space.md, marginBottom: space.lg },
   stakes: {
