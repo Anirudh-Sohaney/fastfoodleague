@@ -1,10 +1,12 @@
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { Clock, Ellipsis, Plus, Swords } from '@/components/icons';
-import { Fragment, useState } from 'react';
+import { Fragment, useCallback, useState, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Screen } from '@/components/Screen';
 import { Sheet } from '@/components/Sheet';
+import { RivalryTear } from '@/components/RivalryTear';
+import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { RivalryTug, VersusBadge } from '@/components/RivalryTug';
 import { PowerDayText } from '@/components/PowerDayText';
 import { RivalsTitle } from '@/components/TabTitles';
@@ -37,15 +39,38 @@ function sides(r: Rivalry, meId: string) {
 export default function Rivals() {
   const store = useGameplayStore();
   const mineAll = store.rivalries.filter((r) => r.challengerId === store.me.id || r.opponentId === store.me.id);
-  const active = mineAll.filter((r) => r.status === 'active');
+  // Hold the card through the store refresh, which can precede the mutation result.
+  const [exit, setExit] = useState<{ rivalry: Rivalry; tearing: boolean } | null>(null);
+  const clearExit = useCallback(() => setExit(null), []);
+  const reduceMotion = useReducedMotion();
+  const active = exit ? [exit.rivalry] : mineAll.filter((r) => r.status === 'active');
   const incoming = mineAll.filter((r) => r.status === 'pending' && r.opponentId === store.me.id);
   const outgoing = mineAll.filter((r) => r.status === 'pending' && r.challengerId === store.me.id);
-  const past = mineAll.filter((r) => r.status === 'done').sort((a, b) => b.endsAt.localeCompare(a.endsAt));
+  const past = mineAll.filter((r) => r.status === 'done' && r.id !== exit?.rivalry.id).sort((a, b) => b.endsAt.localeCompare(a.endsAt));
   // One rivalry at a time (see rivalryLock). A challenge you sent still lets you accept one.
   const lock = store.rivalryLock;
   const lockRival = lock && lock.reason !== 'cooldown' ? store.profile(lock.rivalId) : undefined;
   const lockText = lock ? rivalryLockText(lock, lockRival ? store.nameOf(lockRival) : undefined) : null;
   const canAccept = !lock || lock.reason === 'outgoing';
+
+  const empty = (
+    lock ? (
+      <>
+        <EmptyState icon={Swords} title="No rivalry running." note={lockText ?? undefined} />
+        {/* DEV ONLY: debug builds or EXPO_PUBLIC_DEV_SKIP=1 test builds. The server allows it for test accounts only. */}
+        {(__DEV__ || process.env.EXPO_PUBLIC_DEV_SKIP === '1') && lock.reason === 'cooldown' ? (
+          <Button label="Skip wait (dev)" variant="soft" onPress={store.skipRivalryWait} style={{ marginTop: space.md }} />
+        ) : null}
+      </>
+    ) : (
+      <EmptyState
+        icon={Swords}
+        title={past.length ? 'No rivalry running.' : 'No enemies yet.'}
+        action={past.length ? 'Start a rivalry' : 'Start your first rivalry'}
+        onPress={() => router.push('/rivalry/new')}
+      />
+    )
+  );
 
   return (
     <Screen>
@@ -54,26 +79,32 @@ export default function Rivals() {
       />
 
       {active.length === 0 ? (
-        lock ? (
-          <>
-            <EmptyState icon={Swords} title="No rivalry running." note={lockText ?? undefined} />
-            {/* DEV ONLY, stripped from release builds. The server allows it for test accounts only. */}
-            {__DEV__ && lock.reason === 'cooldown' ? (
-              <Button label="Skip wait (dev)" variant="soft" onPress={store.skipRivalryWait} style={{ marginTop: space.md }} />
-            ) : null}
-          </>
-        ) : (
-          <EmptyState
-            icon={Swords}
-            title={past.length ? 'No rivalry running.' : 'No enemies yet.'}
-            action={past.length ? 'Start a rivalry' : 'Start your first rivalry'}
-            onPress={() => router.push('/rivalry/new')}
-          />
-        )
+        empty
       ) : (
         <View style={{ gap: space.lg }}>
           {active.map((r) => (
-            <ActiveRivalry key={r.id} rivalry={r} />
+            <ActiveRivalry
+              key={r.id}
+              rivalry={r}
+              pending={exit !== null}
+              replacement={exit?.tearing ? empty : null}
+              onDone={clearExit}
+              onForfeit={async () => {
+                setExit({ rivalry: r, tearing: false });
+                try {
+                  if (await store.forfeitRivalry(r.id) === false) {
+                    clearExit();
+                    return false;
+                  }
+                  haptic.warn();
+                  setExit(reduceMotion ? null : { rivalry: r, tearing: true });
+                  return true;
+                } catch {
+                  clearExit();
+                  return false;
+                }
+              }}
+            />
           ))}
         </View>
       )}
@@ -182,7 +213,13 @@ export default function Rivals() {
   );
 }
 
-function ActiveRivalry({ rivalry }: { rivalry: Rivalry }) {
+function ActiveRivalry({ rivalry, pending, replacement, onForfeit, onDone }: {
+  rivalry: Rivalry;
+  pending: boolean;
+  replacement: ReactNode;
+  onForfeit: () => Promise<boolean>;
+  onDone: () => void;
+}) {
   const store = useGameplayStore();
   const { themId, mine, theirs } = sides(rivalry, store.me.id);
   const them = store.profile(themId)!;
@@ -192,7 +229,7 @@ function ActiveRivalry({ rivalry }: { rivalry: Rivalry }) {
   const [confirm, setConfirm] = useState(false);
   const gap = Math.abs(mine - theirs);
   const lead = mine > theirs ? 'You lead' : `${name} leads`;
-  return (
+  const card = (
     <Card style={styles.hero}>
       <View style={styles.heroTop}>
         <Clock size={17} strokeWidth={2.4} color={colors.text} />
@@ -224,7 +261,15 @@ function ActiveRivalry({ rivalry }: { rivalry: Rivalry }) {
         <Text style={styles.stakesText}>Loser <Text style={styles.multiplier}>{POWER_DAY.lose}×</Text></Text>
       </View>
 
-      <Sheet visible={optionsOpen} onClose={() => setOptionsOpen(false)}
+    </Card>
+  );
+
+  return (
+    <>
+      {replacement ? (
+        <RivalryTear replacement={replacement} onDone={onDone}>{card}</RivalryTear>
+      ) : card}
+      <Sheet visible={optionsOpen} onClose={() => { if (!pending) setOptionsOpen(false); }}
         title={confirm ? `Forfeit to ${name}?` : 'Rivalry options'}>
         {!confirm ? (
           <Button label="Forfeit rivalry" onPress={() => setConfirm(true)} />
@@ -235,19 +280,17 @@ function ActiveRivalry({ rivalry }: { rivalry: Rivalry }) {
               Neither of you can start a new rivalry until that day is over.
             </Text>
             <Button
-              label="Forfeit"
+              label={pending ? 'Forfeiting…' : 'Forfeit'}
+              disabled={pending}
               onPress={async () => {
-                if (await store.forfeitRivalry(rivalry.id)!==false) {
-                  haptic.warn();
-                  setOptionsOpen(false);
-                }
+                if (await onForfeit()) setOptionsOpen(false);
               }}
             />
-            <Button label="Keep fighting" variant="soft" onPress={() => setOptionsOpen(false)} />
+            <Button label="Keep fighting" disabled={pending} variant="soft" onPress={() => setOptionsOpen(false)} />
           </View>
         )}
       </Sheet>
-    </Card>
+    </>
   );
 }
 
