@@ -543,6 +543,7 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      account_exists: { Args: { email: string }; Returns: boolean };
       app_snapshot: { Args: Record<PropertyKey, never>; Returns: Json };
       block_feed: { Args: Record<PropertyKey, never>; Returns: Json };
       block_user: { Args: { other: string }; Returns: undefined };

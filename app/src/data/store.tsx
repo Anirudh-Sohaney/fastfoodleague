@@ -264,7 +264,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setSession(SIGNED_OUT);
       setAuthState({ ready: true, needsProfile: null, resume: false });
       localStorage.removeItem(PROFILE_CACHE);
-      if (supabaseConfigured) auth.signOut().catch(() => {});
+      // Parked, not revoked: signing back in with the same email soon needs no code.
+      if (supabaseConfigured) auth.parkSession().catch(() => {});
     },
     deleteAccount: async () => {
       const accountId = userIdRef.current;
@@ -418,6 +419,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [actions]);
 
   const loadSession = useCallback(async (s: AuthSession | null, isNew = false, atLaunch = false) => {
+    // A parked session belongs to someone who signed out: stay on Welcome until they sign in
+    // again (resumeParked clears it). At launch, revoke it once it is too old to resume.
+    if (s && auth.hasParked()) {
+      if (atLaunch) auth.expireParked().catch(() => {});
+      s = null;
+    }
     if (!s) {
       userIdRef.current = null;
       setRealUserId(null);

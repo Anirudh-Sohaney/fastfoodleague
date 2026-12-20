@@ -129,4 +129,12 @@ select public.assert_ok((select count(*)=0 from public.public_cards(array['00000
 select public.set_title(null);
 select public.assert_ok((select title_badge_id is null from public.profiles where id=auth.uid()),'clear title');
 reset role;
+-- Sign-up refuses emails that already have a finished account, ignoring case and spaces.
+update auth.users set email='Taken@Example.com' where id='00000000-0000-0000-0000-000000000001';
+insert into auth.users(id,email) values ('50000000-0000-0000-0000-000000000001','unfinished@example.com');
+set role anon;
+select public.assert_ok(public.account_exists(' taken@example.COM '),'finished account exists');
+select public.assert_ok(not public.account_exists('unfinished@example.com'),'account without profile can resume sign-up');
+select public.assert_ok(not public.account_exists('new@example.com'),'unknown email is free');
+reset role;
 rollback;
