@@ -38,7 +38,7 @@ export default function Log() {
   const [multiplier, setMultiplier] = useState(1);
   const cameraRef = useRef<CameraView>(null);
   // Real accounts: what ML Kit read, the photo it came from, and this camera session's token.
-  const readRef = useRef<{ receipt: ReadReceipt; photo: { uri: string; width: number } } | null>(null);
+  const readRef = useRef<{ receipt: ReadReceipt; text: string; photo: { uri: string; width: number } } | null>(null);
   const tokenRef = useRef<Promise<CaptureToken | null> | null>(null);
   const live = Platform.OS !== 'web' && permission?.granted;
   const isDemo = store.isDemo;
@@ -108,9 +108,9 @@ export default function Log() {
     }
     if (!picture) return unreadable();
     const read = await readPhoto(picture.uri);
-    if (!read?.ok) return unreadable();
-    readRef.current = { receipt: read.receipt, photo: { uri: picture.uri, width: picture.width } };
-    setReceipt(toParsed(read.receipt));
+    if (!read?.parsed.ok) return unreadable();
+    readRef.current = { receipt: read.parsed.receipt, text: read.text, photo: { uri: picture.uri, width: picture.width } };
+    setReceipt(toParsed(read.parsed.receipt));
     setPhase('confirm');
   };
 
@@ -129,7 +129,7 @@ export default function Log() {
     if (!token) {
       return show({ title: 'Couldn’t send the receipt', body: 'Check your connection and try again.', action: 'Try again', onPress: send });
     }
-    const outcome = await submitReceipt(store.me.id, token.token, read.photo, read.receipt);
+    const outcome = await submitReceipt(store.me.id, token.token, read.photo, read.receipt, read.text);
     // Each token is spent by one submission, whatever the answer; get the next one now.
     tokenRef.current = captureToken();
     switch (outcome.kind) {

@@ -4,12 +4,18 @@
 // line-item math, then public.record_receipt runs the rest (chain, 48-hour window, $1 minimum,
 // exact reuse, shared receipt, strikes) and scores it. See docs/PRD.md "Fake receipt defense".
 //
-// Phase 1: the fields come from the phone. Before public launch the server reads the photo itself
-// (check 5, serverRead below) and only its fields are used; device attestation (check 2), pHash
-// (check 7), recapture (9) and AI-image detection (10) come with it.
+// Also here: the photo's perceptual hash (check 7, compared in record_receipt) and the receipt
+// format (check 12).
+//
+// Phase 1: the fields and text come from the phone. Before public launch the server reads the
+// photo itself (check 5, serverRead below) and only its fields are used; device attestation
+// (check 2), recapture (9) and AI-image detection (10) come with it.
 //
 // Responses never say which check failed: { status: 'counted' | 'held', points, ... },
 // { error: 'duplicate' } (the only specific message) or { error: 'unverified' }.
+import jpeg from 'npm:jpeg-js@0.4.4';
+import { phash } from '../_shared/phash.ts';
+import { formatFails } from '../_shared/receiptFormat.ts';
 import { adminClient, caller, cors, json } from '../_shared/server.ts';
 
 const HOURLY_SUBMISSIONS = 10;
@@ -29,6 +35,8 @@ type Fields = {
   taxCents: number | null;
   orderNumber: string | null;
   lines: { label: string; amount: string }[];
+  /** The receipt's text, row by row, for the format check. */
+  text: string | null;
 };
 
 const cents = (v: unknown) => (Number.isInteger(v) && (v as number) >= 0 && (v as number) < 10_000_00 ? (v as number) : null);
@@ -55,6 +63,7 @@ function readFields(raw: unknown): Fields | null {
       .filter((l): l is { label: string; amount: string } =>
         !!l && typeof l.label === 'string' && typeof l.amount === 'string' && /^\d{1,4}\.\d{2}$/.test(l.amount))
       .map((l) => ({ label: l.label.slice(0, 60), amount: l.amount })),
+    text: typeof r.text === 'string' ? r.text.slice(0, 8000) : null,
   };
 }
 
@@ -74,6 +83,16 @@ function mathFails(f: Fields): boolean {
   const subtotal = f.subtotalCents ?? items;
   if (Math.abs(items + f.taxCents - f.totalCents) > 5 && Math.abs(subtotal + f.taxCents - f.totalCents) > 5) return true;
   return subtotal <= 0 || f.taxCents > subtotal * 0.12;
+}
+
+/** Check 7's hash, as a string so the 64 bits survive JSON. null if the JPEG won't decode. */
+function photoHash(photo: Uint8Array): string | null {
+  try {
+    const image = jpeg.decode(photo, { useTArray: true, maxMemoryUsageInMB: 64 });
+    return phash(image.data, image.width, image.height).toString();
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -165,6 +184,7 @@ Deno.serve(async (req) => {
 
   const failures: string[] = [];
   if (mathFails(fields)) failures.push('line_math');
+  if (formatFails(fields)) failures.push('format');
 
   const { data: result, error } = await admin.rpc('record_receipt', {
     who: user.id,
@@ -175,6 +195,7 @@ Deno.serve(async (req) => {
     order_number: fields.orderNumber,
     photo_path: path,
     failures,
+    photo_hash: photoHash(photo),
   });
 
   if (error) {

@@ -81,4 +81,36 @@ select set_config('request.jwt.claim.sub', pg_temp.uid(1)::text, true);
 select pg_temp.ok((public.capture_token())->>'token' is not null, 'token issued');
 select pg_temp.ok((select count(*) = 1 from public.capture_tokens where user_id = pg_temp.uid(1)), 'token stored');
 select pg_temp.ok(public.receipt_multiplier() = 0.9, 'preview multiplier for the loser today');
+-- Check 7: a photo within 6 bits of a recent one is held; a different photo counts.
+create function pg_temp.photo(who int, ord text, hash bigint) returns jsonb language sql as $$
+  select public.record_receipt(pg_temp.uid(who), 'Sonic', '77' || ord, now() - interval '20 minutes', 1000, ord,
+    pg_temp.uid(who) || '/p.jpg', '{}', hash) $$;
+select pg_temp.ok((pg_temp.photo(4, '1', 1234567890123))->>'status' = 'counted', 'first photo counts');
+select pg_temp.ok((pg_temp.photo(4, '2', 1234567890123 # 7))->>'status' = 'held', '3 bits off: held');
+select pg_temp.ok((select 'similar_photo' = any (d.check_failures) from public.visit_details d
+  where d.order_number = '2' and d.user_id = pg_temp.uid(4)), 'similar_photo recorded');
+select pg_temp.ok((pg_temp.photo(4, '3', ~1234567890123))->>'status' = 'counted', 'different photo counts');
+select pg_temp.ok((select phash = ~1234567890123 from public.visit_details where order_number = '3' and user_id = pg_temp.uid(4)), 'hash kept');
+
+-- Check 13: a friend's "Fake receipt" report holds the visit and takes its points back.
+insert into public.friendships (requester_id, addressee_id, status) values (pg_temp.uid(1), pg_temp.uid(2), 'accepted');
+create function pg_temp.report(reporter int, chain text, reason text default 'Fake receipt') returns void language sql as $$
+  insert into public.reports (reporter_id, target_user_id, feed_post_id, reason)
+  select pg_temp.uid($1), pg_temp.uid(1), f.id, $3
+  from public.feed_posts f join public.visits v on v.id = f.visit_id
+  where v.user_id = pg_temp.uid(1) and v.chain = $2 $$;
+select pg_temp.report(2, 'Five Guys', 'Mean or harassing');
+select pg_temp.ok((select status = 'counted' from public.visits where user_id = pg_temp.uid(1) and chain = 'Five Guys'), 'other report reasons hold nothing');
+select pg_temp.report(4, 'Five Guys');
+select pg_temp.ok((select status = 'counted' from public.visits where user_id = pg_temp.uid(1) and chain = 'Five Guys'), 'non-friend reports hold nothing');
+select pg_temp.ok((select total_points from public.profiles where id = pg_temp.uid(1)) = 51, 'total before the report');
+select pg_temp.report(2, 'Five Guys');
+select pg_temp.ok((select v.status = 'held' and v.points = 0 and d.held_points = 30 and 'reported' = any (d.check_failures)
+  from public.visits v join public.visit_details d on d.visit_id = v.id
+  where v.user_id = pg_temp.uid(1) and v.chain = 'Five Guys'), 'reported visit held with its points kept for review');
+select pg_temp.ok((select total_points from public.profiles where id = pg_temp.uid(1)) = 21, 'reported points come off the total');
+select pg_temp.ok((select count(*) = 0 from public.feed_posts f join public.visits v on v.id = f.visit_id
+  where v.user_id = pg_temp.uid(1) and v.chain = 'Five Guys'), 'reported visit leaves the feed');
+select public.review_visit((select id from public.visits where user_id = pg_temp.uid(1) and chain = 'Five Guys'), true);
+select pg_temp.ok((select total_points from public.profiles where id = pg_temp.uid(1)) = 51, 'release gives the points back');
 rollback;

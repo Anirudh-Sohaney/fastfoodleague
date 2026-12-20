@@ -6,7 +6,7 @@ import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import type { ParsedReceipt } from '@/data/types';
 import { supabase } from '@/lib/supabase';
 import { uuid } from '@/lib/uuid';
-import { parseReceipt, type OcrLine, type ReadReceipt } from './parse';
+import { parseReceipt, toRows, type OcrLine, type ParseResult, type ReadReceipt } from './parse';
 
 export type CaptureToken = { token: string; expiresAt: number };
 export type Outcome =
@@ -36,9 +36,9 @@ export async function previewMultiplier(): Promise<number> {
 
 /**
  * Read a photo on the phone. null when ML Kit isn't in this build (an older dev build) or found
- * no text; { missing } when the text didn't give a chain, date, time and total.
+ * no text. `text` is the receipt row by row, which the server's format check reads.
  */
-export async function readPhoto(uri: string, now = new Date()) {
+export async function readPhoto(uri: string, now = new Date()): Promise<{ parsed: ParseResult; text: string } | null> {
   let lines: OcrLine[];
   try {
     // Loaded on first use so a build without the native module still opens the camera.
@@ -49,7 +49,7 @@ export async function readPhoto(uri: string, now = new Date()) {
     return null;
   }
   if (lines.length === 0) return null;
-  return parseReceipt(lines, now);
+  return { parsed: parseReceipt(lines, now), text: toRows(lines).join('\n') };
 }
 
 /** What the confirm sheet shows. */
@@ -83,6 +83,7 @@ export async function submitReceipt(
   token: string,
   photo: { uri: string; width: number },
   receipt: ReadReceipt,
+  text: string,
 ): Promise<Outcome> {
   let bytes: Uint8Array;
   try {
@@ -94,7 +95,7 @@ export async function submitReceipt(
   const upload = await supabase.storage.from('receipts').upload(path, bytes, { contentType: 'image/jpeg' });
   if (upload.error) return { kind: 'error', message: NETWORK };
 
-  const { data, error } = await supabase.functions.invoke('submit-receipt', { body: { token, path, receipt } });
+  const { data, error } = await supabase.functions.invoke('submit-receipt', { body: { token, path, receipt: { ...receipt, text } } });
   if (error) {
     if (!(error instanceof FunctionsHttpError)) return { kind: 'error', message: NETWORK };
     const body = await error.context.json().catch(() => ({}));
