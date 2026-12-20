@@ -17,7 +17,7 @@ Fast Food League is a social iPhone and Android app where friends log their fast
 **MVP scope (build this):**
 
 - Accounts, profiles and usernames
-- Adding friends by username and invite link
+- Adding friends by username and invite link (the link is just `fastfoodleague.live`, the same for everyone; the shared message adds your username)
 - Logging a purchase by taking a receipt photo in the app
 - Two leaderboards, both ranked by points: the friends Hall of Shame, and an Everyone board with every user on the app (public card only; see Leaderboards)
 - The feed: shows where and when friends logged a purchase
@@ -416,20 +416,22 @@ Status as of December 20, 2026. Update this list as items finish; the Build orde
    - Needs a new development build (expo-image-picker, expo-image, expo-image-manipulator are native); the simulator build was started December 20, 2026.
 5. **Receipt scanning pipeline — phase 1 live on the server; needs a new development build.** Decided: the phone reads the receipt with ML Kit now; the server reads the photo itself (check 5) before public launch. Built:
    - App: ML Kit (`@infinitered/react-native-mlkit-text-recognition`), the shared parser `src/lib/receipt/parse.ts` with per-chain tweaks in `chainRules.ts`, the capture token when the camera opens, the confirm sheet with the server's Power Day multiplier, 1000 px JPEG upload, and the counted / under review / already logged / couldn't verify answers (`src/lib/receipt/scan.ts`, `src/app/log.tsx`).
-   - Server: migration `20261220060000_receipts.sql` (capture tokens, receipt fingerprints, attempts, strikes, `record_receipt`, `review_visit`, the receipts bucket) and the `submit-receipt` Edge Function with checks 1, 3, 4, 6, 8 and 11, points with the $30 cap and Power Day, holds, strikes, the feed post and the already-read own-log notification. `profiles.total_points` and `streak_days` are now kept up to date by a trigger on visits, and an hourly pg_cron job ends lapsed streaks. Covered by `tests/receipt-scenarios.sql` and `tests/receipt-parse.test.mjs`.
+   - Server: migration `20261220060000_receipts.sql` (capture tokens, receipt fingerprints, attempts, strikes, `record_receipt`, `review_visit`, the receipts bucket) and the `submit-receipt` Edge Function with checks 1, 3, 4, 6, 7, 8, 11, 12 and 13 (`20261220070000_receipt_checks.sql`), points with the $30 cap and Power Day, holds, strikes, the feed post and the already-read own-log notification. `profiles.total_points` and `streak_days` are now kept up to date by a trigger on visits, and an hourly pg_cron job ends lapsed streaks. Covered by `tests/receipt-scenarios.sql` and `tests/receipt-parse.test.mjs`.
    - Photo cleanup: the project has no pg_net for an hourly HTTP job, so each `submit-receipt` call deletes a batch of expired photos (24 hours, 7 days for held visits) through the Storage API and clears `photo_path`. Move this to a scheduled function if traffic is too low to keep up.
-   - Remaining: a new development build (ML Kit is native), and real-receipt testing on the device. Before public launch: server OCR (check 5, the `serverRead` slot), device attestation (2), pHash (7), recapture (9), AI-image detection (10) and the receipt-format check (12); tampering rejects then count as strikes.
+   - Check 7 decodes the JPEG in the function (`jpeg-js`, about 50 ms CPU for a 1000×1400 photo) and hashes it with `_shared/phash.ts`. Check 12 reads the receipt text the phone sends, with rules in `_shared/receiptFormat.ts`; they only check the chain name, a total line and the number shapes for now. Tighten each chain's entry from real receipts. Check 13 is a trigger on `reports`: a friend's "Fake receipt" report holds a counted visit from the last 7 days (at most 5 holds per reporter a day).
+   - Live-tested December 20, 2026 against the hosted project with a throwaway account (created and deleted through `delete-account`, which now also removes receipt photos): counted, reused token, no token, already logged, line math, photo before token, 48-hour window, format, edited re-photo, notification, photo cleanup.
+   - Remaining: a new development build (ML Kit is native), and real-receipt testing on the device. Before public launch: server OCR (check 5, the `serverRead` slot), device attestation (2), recapture (9) and AI-image detection (10); tampering rejects then count as strikes.
 
 **Before launch:**
 
 6. **Push notifications** for friend logs and rivalries (push tokens, sending from the server, saving the Settings toggles).
-7. **Launch prep.** Sentry, invite links (`fastfoodleague.live/i/<username>`), update the outdated Expo packages `expo-doctor` reports, then the TestFlight build, store listings, age rating and screenshots.
+7. **Launch prep.** Sentry, update the outdated Expo packages `expo-doctor` reports, then the TestFlight build, store listings, age rating and screenshots.
 
 ## Launch roadmap
 
 How the app goes from a development build on one phone to the App Store. A development build still loads the app's code from the Mac running `npx expo start`; every build after it carries the code inside and runs on its own.
 
-1. **Finish the features in the development build.** Receipt scanning, badge awards, push notifications, Sign in with Apple and Google, Sentry and invite links, each tested on a real iPhone.
+1. **Finish the features in the development build.** Receipt scanning, badge awards, push notifications, Sign in with Apple and Google, Sentry, each tested on a real iPhone.
 2. **Preview build (optional).** `eas build --profile preview`: the same app with the code bundled in, no Mac or dev server needed. Installs from a link on registered phones (`eas device:create`), for a few friends to try.
 3. **Production build and TestFlight.** `eas build --profile production` then `eas submit` uploads it to App Store Connect. Testers install through TestFlight from an invite link without registering their phones. The first external test group needs a short Beta App Review (about a day). Waitlist signups get invited here.
 4. **App Store submission.** In App Store Connect: name, description, keywords, screenshots, the age rating questionnaire (13+), the App Privacy answers, and the privacy policy URL (`fastfoodleague.live/privacy`). Apple reviews it, usually within a day or two; social apps are often sent back once with questions.
