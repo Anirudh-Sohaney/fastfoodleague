@@ -358,7 +358,7 @@ These are launch blockers: the App Store and Google Play reject social apps with
 
 Status as of December 19, 2026. Update this list as items finish; the Build order below keeps the acceptance checks.
 
-**Done so far:** app screens and design, Supabase schema with RLS and the friends, leaderboard and rivalry functions (including one rivalry at a time and forfeit), email-code sign-in with the birth-year gate and server username filter, Resend email from `mail.fastfoodleague.live`, account deletion, report and block, daily reminder, privacy policy and terms on fastfoodleague.live.
+**Done so far:** app screens and design, Supabase schema with RLS and the friends, leaderboard and rivalry functions (including one rivalry at a time and forfeit), email-code sign-in with the birth-year gate and server username filter, Resend email from `mail.fastfoodleague.live`, account deletion, report and block, daily reminder, privacy policy and terms on fastfoodleague.live. The Block on the Feed is built in the app (map, scenery, day/night, gestures and animations, one building per chain through `src/lib/chains.ts`) and each log appears in Notifications, but both still run on sample data until step 2.
 
 **Next, in order:**
 
@@ -369,6 +369,7 @@ Status as of December 19, 2026. Update this list as items finish; the Build orde
      - Discovered shops synced per account: a self-only table of chain names in discovery order (no coordinates), added by the server the first time a chain shows up in the user's feed and never removed. Replaces the device-only `ffl.block.*` list.
      - In-app notifications: a self-only `notifications` table (recipient, kind, actor, subject, created, read), written by the server for friend requests and accepts, rivalry challenges, accepts and endings (including forfeits), badges, and each of the user's own counted logs (chain, total and points, created already read); RPCs to list the last 7 days and mark read, with the bell counting only unread items from those 7 days.
      - Realtime: on a new feed post or notification, refetch through the RPCs rather than using the raw row, so visibility and block rules always apply.
+     - Chain names: the server stores `visits.chain` through the same `src/lib/chains.ts` rules the app uses, so feed posts and discovered shops never split one restaurant into two.
 3. **Badge rules.** Award logic on the server and the title picker.
 4. **Receipt scanning pipeline.** ML Kit on the phone, chain parsers, image compression and upload, and `submit-receipt` with every Fake receipt defense check and points, including Power Day multipliers. Includes the hourly photo cleanup job. Decide first whether the phone runs ML Kit or only the server reads the receipt.
 
