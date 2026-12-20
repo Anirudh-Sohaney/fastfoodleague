@@ -44,7 +44,7 @@ export async function readPhoto(uri: string, now = new Date()): Promise<{ parsed
     // Loaded on first use so a build without the native module still opens the camera.
     const { recognizeText } = await import('@infinitered/react-native-mlkit-text-recognition');
     const result = await recognizeText(uri);
-    lines = result.blocks.flatMap((b) => b.lines.map((l) => ({ text: l.text, frame: l.frame })));
+    lines = result.blocks.flatMap((b) => b.lines.map((l) => ({ text: l.text, frame: l.frame, words: l.elements.map((e) => e.frame) })));
   } catch {
     return null;
   }

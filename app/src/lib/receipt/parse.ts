@@ -6,7 +6,7 @@ import { chainRules } from './chainRules';
 
 export type OcrRect = { left: number; top: number; right: number; bottom: number };
 /** One line of recognized text. The frame lets us pair item names with prices on the same row. */
-export type OcrLine = { text: string; frame?: OcrRect };
+export type OcrLine = { text: string; frame?: OcrRect; words?: OcrRect[] };
 
 export type ReceiptLine = { label: string; amount: string };
 export type ReadReceipt = {
@@ -44,15 +44,28 @@ function amounts(text: string): number[] {
 export function toRows(lines: OcrLine[]): string[] {
   const framed = lines.filter((l) => l.frame);
   if (framed.length < lines.length * 0.8) return lines.map((l) => l.text.trim()).filter(Boolean);
-  const sorted = [...framed].sort((a, b) => a.frame!.top + a.frame!.bottom - (b.frame!.top + b.frame!.bottom));
+  // A tilted photo puts a price at the right edge higher or lower than its item name. The
+  // tilt is the median slope from first to last word of each line; compare heights with it removed.
+  const cx = (f: OcrRect) => (f.left + f.right) / 2;
+  const cy = (f: OcrRect) => (f.top + f.bottom) / 2;
+  const slopes = framed
+    .map((l) => l.words ?? [])
+    .filter((w) => w.length >= 2 && cx(w[w.length - 1]) - cx(w[0]) > 20)
+    .map((w) => (cy(w[w.length - 1]) - cy(w[0])) / (cx(w[w.length - 1]) - cx(w[0])))
+    .sort((a, b) => a - b);
+  const slope = slopes.length ? slopes[Math.floor(slopes.length / 2)] : 0;
+  const level = (f: OcrRect) => cy(f) - slope * cx(f);
+  const sorted = [...framed].sort((a, b) => level(a.frame!) - level(b.frame!));
   const rows: OcrLine[][] = [];
   for (const line of sorted) {
     const f = line.frame!;
-    const center = (f.top + f.bottom) / 2;
     const height = Math.max(1, f.bottom - f.top);
+    // Compare with the whole row, not its first line: stray text beside a receipt (a sticker,
+    // a screen) otherwise starts a row that steals a price from its label.
     const row = rows.find((r) => {
-      const g = r[0].frame!;
-      return Math.abs((g.top + g.bottom) / 2 - center) < Math.max(height, g.bottom - g.top) / 2;
+      const mid = r.reduce((sum, l) => sum + level(l.frame!), 0) / r.length;
+      const tall = Math.max(...r.map((l) => l.frame!.bottom - l.frame!.top));
+      return Math.abs(mid - level(f)) < Math.max(height, tall) / 2;
     });
     if (row) row.push(line);
     else rows.push([line]);
@@ -87,19 +100,25 @@ function firstMatch(rows: string[], patterns: RegExp[]): string | null {
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
-/** Year, month (1-12) and day from the first date on the receipt. */
-function findDate(rows: string[]): [number, number, number] | null {
-  for (const row of rows) {
-    let m = /\b(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})\b/.exec(row);
-    if (m) return [Number(m[1]), Number(m[2]), Number(m[3])];
-    m = /\b(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})\b/.exec(row);
-    if (m) {
-      const year = Number(m[3]) < 100 ? 2000 + Number(m[3]) : Number(m[3]);
-      return [year, Number(m[1]), Number(m[2])];
-    }
-    m = /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})\b/i.exec(row);
-    if (m) return [Number(m[3]), MONTHS.indexOf(m[1].toLowerCase()) + 1, Number(m[2])];
+/** Year, month (1-12) and day from the first date on the receipt, and the row it's on. */
+function findDate(rows: string[]): { ymd: [number, number, number]; row: number } | null {
+  for (const [i, row] of rows.entries()) {
+    const ymd = dateIn(row);
+    if (ymd) return { ymd, row: i };
   }
+  return null;
+}
+
+function dateIn(row: string): [number, number, number] | null {
+  let m = /\b(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})\b/.exec(row);
+  if (m) return [Number(m[1]), Number(m[2]), Number(m[3])];
+  m = /\b(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})\b/.exec(row);
+  if (m) {
+    const year = Number(m[3]) < 100 ? 2000 + Number(m[3]) : Number(m[3]);
+    return [year, Number(m[1]), Number(m[2])];
+  }
+  m = /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})\b/i.exec(row);
+  if (m) return [Number(m[3]), MONTHS.indexOf(m[1].toLowerCase()) + 1, Number(m[2])];
   return null;
 }
 
@@ -138,7 +157,8 @@ export function parseReceipt(input: OcrLine[], now = new Date()): ParseResult {
   const rows = toRows(input);
   const chain = findChain(rows);
   const date = findDate(rows);
-  const time = findTime(rows);
+  // The time printed with the date first: anything else on the photo (a clock) comes second.
+  const time = (date && findTime(rows.slice(date.row, date.row + 2))) ?? findTime(rows);
 
   const subtotal = labeled(rows, /\bsub\s*-?\s*total\b/i);
   const tax = labeled(rows, /\b(?:sales\s+)?tax\b/i);
@@ -175,13 +195,14 @@ export function parseReceipt(input: OcrLine[], now = new Date()): ParseResult {
   for (const row of rows.slice(0, end)) {
     const found = amounts(row);
     if (!found.length || NOT_ITEMS.test(row)) continue;
-    const label = row.replace(MONEY, ' ').replace(/\s+/g, ' ').trim();
+    // MONEY consumes the character before the price; keep it unless it's a space or $.
+    const label = row.replace(MONEY, (m) => (/^[^\s$\d]/.test(m) ? m[0] : ' ')).replace(/\s+/g, ' ').trim();
     if (!/[a-z]{2}/i.test(label) || label.toLowerCase().includes(chain!.toLowerCase())) continue;
     const cents = found[found.length - 1];
     lines.push({ label, amount: (cents / 100).toFixed(2) });
   }
 
-  const [y, mo, d] = date!;
+  const [y, mo, d] = date!.ymd;
   const [h, mi] = time!;
   const purchased = new Date(y, mo - 1, d, h, mi);
   // Two-digit years and day/month swaps are common misreads; a date far from now is wrong.
