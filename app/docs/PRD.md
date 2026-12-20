@@ -43,12 +43,13 @@ Status as of December 20, 2026. Only unfinished work goes in "Remaining work"; r
 **Remaining work:**
 
 1. **Development build on a real iPhone — waiting on Apple.** EAS is set up (`@f1res-team/fast-food-league`, profiles `development`, `development-simulator`, `preview`, `production`) and a simulator build works.
+   - Until then, a free Apple account (Xcode Personal Team) installs builds on the owner's own iPhone, built locally with `xcodebuild` (`-allowProvisioningUpdates`, Release configuration for real speed). Limits: the app stops opening after 7 days, no push or Sign in with Apple entitlement (remove `aps-environment` from the generated `ios/` entitlements), no other people's phones.
    - Finish Apple Developer Program enrollment (paid; also needed for TestFlight and the App Store).
    - Register the iPhone with `eas device:create`, build the `development` profile and install it in place of Expo Go. It includes every native package so far (ML Kit, image picker, image manipulator). Every new native package needs a new build.
    - Check the app on the device with two real accounts: friends, rivalries, The Block.
    - Add Sign in with Apple and Google (needs the device build plus keys in the Supabase dashboard), then show their buttons on Welcome again; they are hidden for real accounts until then.
 2. **Receipt scanning — test on the device.**
-   - Scan real receipts once the device build is installed.
+   - Scan real receipts on the device. A test receipt shown on a laptop screen scanned and counted on December 20, 2026 (local Release build); real paper receipts are still untested.
    - Tighten each chain's format rules in `supabase/functions/_shared/receiptFormat.ts` from those receipts (today they only check the chain name, a total line and number shapes).
    - If traffic is too low for `submit-receipt` to keep up with photo cleanup, move cleanup to a scheduled function.
 3. **Profile photos — waiting on AWS.** Decided December 20, 2026: AWS Rekognition moderates photos. `set-avatar` is already written for it.
