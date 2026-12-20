@@ -18,8 +18,9 @@ import { StackScreen } from '@/components/StackScreen';
 import { Avatar, Button, Card, Divider, Press, SectionLabel } from '@/components/ui';
 import { Versus } from '@/components/Versus';
 import { DEFAULT_RIVALRY_DAYS, RIVALRY_LENGTHS, rivalryLength, rivalryLockText } from '@/data/rules';
+import { rivalryRecords } from '@/data/rivalryRecords';
 import { useGameplayStore } from '@/data/store';
-import type { AvatarTone, Rivalry } from '@/data/types';
+import type { AvatarTone } from '@/data/types';
 import { commas } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
 import { usePlayerSearch } from '@/hooks/usePlayerSearch';
@@ -278,7 +279,7 @@ export default function NewRivalry() {
     }
 
     if (!friend || !friendId) return null;
-    const computed = store.isDemo ? records(store.rivalries, friend.id, store.me.id) : null;
+    const computed = store.isDemo ? rivalryRecords(store.rivalries, friend.id, store.me.id) : null;
     const me = store.records?.[store.me.id] ?? computed?.me ?? {wins:0,losses:0};
     const rival = store.records?.[friend.id] ?? computed?.rival ?? {wins:0,losses:0};
     return (
@@ -296,18 +297,6 @@ export default function NewRivalry() {
       />
     );
   }
-}
-
-/** Count both players' finished rivalries, including matches against each other. */
-function records(rivalries: Rivalry[], rivalId: string, meId: string) {
-  const me = { wins: 0, losses: 0 };
-  const rival = { wins: 0, losses: 0 };
-  for (const { status, winnerId, challengerId, opponentId } of rivalries) {
-    if (status !== 'done' || !winnerId) continue;
-    if (challengerId === meId || opponentId === meId) me[winnerId === meId ? 'wins' : 'losses']++;
-    if (challengerId === rivalId || opponentId === rivalId) rival[winnerId === rivalId ? 'wins' : 'losses']++;
-  }
-  return { me, rival };
 }
 
 function PickRow({ name, tone, sub, on, disabled, onPress }: {

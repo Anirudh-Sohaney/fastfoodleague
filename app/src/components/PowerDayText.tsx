@@ -39,11 +39,15 @@ const FIRE = [
   colors.fireMustard,
   colors.fireCream,
 ] as const;
+// The same sweep for light backgrounds: ink letters with a deep red and burnt orange band,
+// every stop at least 4.8:1 on the light cards.
+const FIRE_ON_LIGHT = [colors.text, colors.fireInkRed, colors.fireInkOrange, colors.primary, colors.fireInkRed, colors.text] as const;
 const FIRE_STOPS = [0, 0.34, 0.44, 0.5, 0.6, 1] as const;
 const SWEEP_MS = 2000;
 const SWEEP_REST_MS = 600;
 
 const EMBER_COLORS = [colors.fireMustard, colors.fireOrange, colors.fireRed];
+const EMBER_COLORS_ON_LIGHT = [colors.fireInkOrange, colors.fireInkRed, colors.primary];
 const LOOP_EMBERS = 10;
 const BURST_EMBERS = 16;
 
@@ -76,11 +80,11 @@ type EmberSpec = {
 
 const rand = (min: number, max: number) => min + Math.random() * (max - min);
 
-function makeEmbers(count: number, burst: boolean): EmberSpec[] {
+function makeEmbers(count: number, burst: boolean, palette: readonly string[] = EMBER_COLORS): EmberSpec[] {
   return Array.from({ length: count }, (_, i) => ({
     x: burst ? rand(0.2, 0.8) : rand(0.04, 0.96),
     size: Math.round(rand(3, 5)),
-    color: EMBER_COLORS[i % EMBER_COLORS.length],
+    color: palette[i % palette.length],
     rise: burst ? rand(30, 60) : rand(30, 50),
     drift: burst ? rand(-28, 28) : rand(-8, 8),
     duration: burst ? rand(700, 1100) : rand(1200, 2200),
@@ -109,19 +113,22 @@ export function PowerDayText({
   intro: withIntro = true,
   play = true,
   restMs = SWEEP_REST_MS,
+  onLight = false,
 }: {
   style: StyleProp<TextStyle>;
   label?: string;
   intro?: boolean;
   play?: boolean;
   restMs?: number;
+  /** Darker fire for light backgrounds (the default is made for the black stakes card). */
+  onLight?: boolean;
 }) {
   const { reduce, active } = useLoopsActive(play);
   const [size, setSize] = useState({ w: 0, h: 0 });
-  const [loopEmbers] = useState(() => reduce ? [] : makeEmbers(LOOP_EMBERS, false));
+  const [loopEmbers] = useState(() => reduce ? [] : makeEmbers(LOOP_EMBERS, false, onLight ? EMBER_COLORS_ON_LIGHT : EMBER_COLORS));
   const [burst] = useState(() => {
     if (reduce || !withIntro) return null;
-    const embers = makeEmbers(BURST_EMBERS, true);
+    const embers = makeEmbers(BURST_EMBERS, true, onLight ? EMBER_COLORS_ON_LIGHT : EMBER_COLORS);
     const end = BURST_AT + Math.max(...embers.map((e) => e.delay + e.duration));
     return { embers, end };
   });
@@ -205,7 +212,7 @@ export function PowerDayText({
           {size.w > 0 ? (
             <Animated.View style={[styles.gradient, { width: size.w * 3 }, gradientStyle]}>
               <LinearGradient
-                colors={FIRE}
+                colors={onLight ? FIRE_ON_LIGHT : FIRE}
                 locations={FIRE_STOPS}
                 start={{ x: 0, y: 0.5 }}
                 end={{ x: 1, y: 0.5 }}

@@ -1,9 +1,11 @@
 import { router } from 'expo-router';
-import { Plus, Swords, Zap } from '@/components/icons';
+import { Clock, Ellipsis, Plus, Swords } from '@/components/icons';
 import { Fragment, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Screen } from '@/components/Screen';
 import { Sheet } from '@/components/Sheet';
+import { RivalryTug, VersusBadge } from '@/components/RivalryTug';
+import { PowerDayText } from '@/components/PowerDayText';
 import { RivalsTitle } from '@/components/TabTitles';
 import {
   Avatar,
@@ -11,18 +13,16 @@ import {
   Card,
   Divider,
   EmptyState,
-  Num,
   Press,
   SectionLabel,
-  SplitBar,
   Tag,
 } from '@/components/ui';
-import { POWER_DAY, VISIT_CAP_CENTS, rivalryLength, rivalryLockText } from '@/data/rules';
+import { POWER_DAY, rivalryLength, rivalryLockText } from '@/data/rules';
 import { useGameplayStore } from '@/data/store';
 import type { Rivalry } from '@/data/types';
 import { dateRange, daysLeft } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
-import { colors, fonts, radius, space, type } from '@/theme/tokens';
+import { colors, fonts, outline, radius, space, tugColors, type } from '@/theme/tokens';
 
 function sides(r: Rivalry, meId: string) {
   const meChallenger = r.challengerId === meId;
@@ -31,26 +31,6 @@ function sides(r: Rivalry, meId: string) {
     mine: meChallenger ? r.challengerPoints : r.opponentPoints,
     theirs: meChallenger ? r.opponentPoints : r.challengerPoints,
   };
-}
-
-function headline(name: string, mine: number, theirs: number) {
-  const gap = Math.abs(mine - theirs);
-  if (gap === 0) return 'Dead heat';
-  if (mine > theirs) return gap >= 20 ? 'You’re running away with it' : 'You’re ahead';
-  return gap >= 15 ? `${name}’s pulling away` : `${name} is just ahead`;
-}
-
-function flipLine(name: string, mine: number, theirs: number) {
-  // The headline and scores already say who leads; this line is just the roast.
-  if (mine > theirs) return 'Don’t get comfortable.';
-  const need = theirs - mine + 1;
-  if (mine === theirs) return 'Next run takes it.';
-  // Points are dollars, so the gap is the size of the order that closes it. One order
-  // tops out at the $30 cap, so bigger gaps take more than one run.
-  if (need <= 5) return 'Any run flips it.';
-  if (need * 100 <= VISIT_CAP_CENTS) return `One $${need} order flips it.`;
-  if (need * 100 <= 2 * VISIT_CAP_CENTS) return 'Two big runs flip it.';
-  return `${name} is cooking you.`;
 }
 
 export default function Rivals() {
@@ -111,7 +91,7 @@ export default function Rivals() {
                       <Text style={[type.body, { color: colors.textMuted }]}>
                         <Text style={styles.strong}>{store.nameOf(them)}</Text> challenged you
                       </Text>
-                      <Text style={type.bodySmall}>{rivalryLength(r.days)} · winner gets a Power Day</Text>
+                      <ChallengeStakes days={r.days} />
                     </View>
                   </View>
                   <View style={styles.challengeActions}>
@@ -127,7 +107,9 @@ export default function Rivals() {
                       style={{ flex: 1 }}
                       disabled={!canAccept}
                       onPress={async () => {
-                        if (await store.respondToRivalry(r.id, true)!==false) haptic.success();
+                        if (await store.respondToRivalry(r.id, true) === false) return;
+                        haptic.success();
+                        router.push({ pathname: '/rivalry/accepted', params: { rival: r.challengerId, days: String(r.days) } });
                       }}
                     />
                   </View>
@@ -144,7 +126,7 @@ export default function Rivals() {
                     <Text style={[type.body, { color: colors.textMuted }]}>
                       Waiting on <Text style={styles.strong}>{store.nameOf(them)}</Text>
                     </Text>
-                    <Text style={type.bodySmall}>{rivalryLength(r.days)} · winner gets a Power Day</Text>
+                    <ChallengeStakes days={r.days} />
                   </View>
                   <Button
                     label="Cancel"
@@ -205,60 +187,63 @@ function ActiveRivalry({ rivalry }: { rivalry: Rivalry }) {
   const them = store.profile(themId)!;
   const name = store.nameOf(them);
   const isFriend = store.friends.some((f) => f.id === them.id);
-  const me = store.me;
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  const gap = Math.abs(mine - theirs);
+  const lead = mine > theirs ? 'You lead' : `${name} leads`;
   return (
     <Card style={styles.hero}>
       <View style={styles.heroTop}>
-        <Text style={[type.title, { flex: 1 }]}>{headline(name, mine, theirs)}</Text>
-        <Text style={[type.bodySmall, styles.strong]}>{daysLeft(rivalry.endsAt)}</Text>
+        <Clock size={17} strokeWidth={2.4} color={colors.text} />
+        <Text style={[type.chip, { flex: 1 }]}>{daysLeft(rivalry.endsAt)}</Text>
+        <Press style={styles.options} accessibilityLabel="Rivalry options" onPress={() => { setConfirm(false); setOptionsOpen(true); }}>
+          <Ellipsis size={23} strokeWidth={3} color={colors.text} />
+        </Press>
       </View>
 
       <View style={styles.versus}>
-        <Side name="You" initial={me.firstName} tone={me.avatarTone} points={mine} trailing={mine < theirs} />
-        <Text style={styles.vs}>vs</Text>
+        <Side name="You" initial={store.me.firstName} points={mine} />
+        <VersusBadge />
         <Side
+          right
           name={name}
           initial={name}
-          tone={them.avatarTone}
           points={theirs}
-          trailing={theirs < mine}
           onPress={isFriend ? () => router.push({ pathname: '/friend/[id]', params: { id: them.id } }) : undefined}
         />
       </View>
-
-      <SplitBar left={mine} right={theirs} height={14} />
-      <Text style={[type.body, { textAlign: 'center' }]}>{flipLine(name, mine, theirs)}</Text>
-
+      <RivalryTug mine={mine} theirs={theirs} />
+      <Text style={styles.lead} accessibilityLiveRegion="polite">
+        {gap === 0 ? 'Dead heat.' : `${lead} by ${gap} ${gap === 1 ? 'pt' : 'pts'}`}
+      </Text>
       <View style={styles.stakes}>
-        <Zap size={20} color={colors.highlight} strokeWidth={2} />
-        <Text style={styles.stakesText}>
-          Winner gets a <Text style={{ color: colors.highlight, fontFamily: fonts.medium }}>{POWER_DAY.win}x Power Day</Text>
-          . Loser earns {POWER_DAY.lose}x.
-        </Text>
+        <Text style={styles.stakesText}>Winner <Text style={styles.multiplier}>{POWER_DAY.win}×</Text></Text>
+        <Text style={[styles.stakesText, styles.power]}>Power Day</Text>
+        <Text style={styles.stakesText}>Loser <Text style={styles.multiplier}>{POWER_DAY.lose}×</Text></Text>
       </View>
 
-      <Press onPress={() => setConfirm(true)} style={styles.forfeit} accessibilityLabel={`Forfeit your rivalry with ${name}`}>
-        <Text style={styles.forfeitText}>Forfeit</Text>
-      </Press>
-
-      <Sheet visible={confirm} onClose={() => setConfirm(false)} title={`Forfeit to ${name}?`}>
-        <View style={{ gap: space.lg }}>
-          <Text style={type.bodySmall}>
-            You lose this rivalry now. Tomorrow {name} gets a {POWER_DAY.win}x Power Day and you earn {POWER_DAY.lose}x.
-            Neither of you can start a new rivalry until that day is over.
-          </Text>
-          <Button
-            label="Forfeit"
-            onPress={async () => {
-              if (await store.forfeitRivalry(rivalry.id)!==false) {
-                haptic.warn();
-                setConfirm(false);
-              }
-            }}
-          />
-          <Button label="Keep fighting" variant="soft" onPress={() => setConfirm(false)} />
-        </View>
+      <Sheet visible={optionsOpen} onClose={() => setOptionsOpen(false)}
+        title={confirm ? `Forfeit to ${name}?` : 'Rivalry options'}>
+        {!confirm ? (
+          <Button label="Forfeit rivalry" onPress={() => setConfirm(true)} />
+        ) : (
+          <View style={{ gap: space.lg }}>
+            <Text style={type.bodySmall}>
+              You lose this rivalry now. Tomorrow {name} gets a {POWER_DAY.win}x Power Day and you earn {POWER_DAY.lose}x.
+              Neither of you can start a new rivalry until that day is over.
+            </Text>
+            <Button
+              label="Forfeit"
+              onPress={async () => {
+                if (await store.forfeitRivalry(rivalry.id)!==false) {
+                  haptic.warn();
+                  setOptionsOpen(false);
+                }
+              }}
+            />
+            <Button label="Keep fighting" variant="soft" onPress={() => setOptionsOpen(false)} />
+          </View>
+        )}
       </Sheet>
     </Card>
   );
@@ -267,27 +252,27 @@ function ActiveRivalry({ rivalry }: { rivalry: Rivalry }) {
 function Side({
   name,
   initial,
-  tone,
   points,
-  trailing,
+  right,
   onPress,
 }: {
   name: string;
   initial: string;
-  tone: Parameters<typeof Avatar>[0]['tone'];
   points: number;
-  trailing?: boolean;
+  right?: boolean;
   onPress?: () => void;
 }) {
   const inner = (
     <>
-      <Avatar name={initial} tone={tone} size={84} />
-      <Text style={[type.body, { marginTop: space.sm }]}>{name}</Text>
-      <Num
-        style={{ fontSize: 40, lineHeight: 46, letterSpacing: -1.5, color: trailing ? colors.textMuted : colors.text }}
-      >
-        {points}
-      </Num>
+      <View style={styles.player}>
+        <View style={[styles.initial, { backgroundColor: right ? tugColors.blue : tugColors.red }]}>
+          <Text style={[type.chip, !right && { color: colors.onPrimary }]}>
+            {initial.replace(/^@/, '').charAt(0).toUpperCase()}
+          </Text>
+        </View>
+        <Text style={[type.bodyStrong, { flexShrink: 1 }]} numberOfLines={1}>{name}</Text>
+      </View>
+      <Text style={styles.score} adjustsFontSizeToFit numberOfLines={1}>{points}</Text>
     </>
   );
   return onPress ? (
@@ -301,22 +286,38 @@ function Side({
   );
 }
 
+/** "3 days · winner gets a Power Day", with Power Day on fire like the rivalry cutscene. */
+function ChallengeStakes({ days }: { days: number }) {
+  return (
+    <View style={styles.stakesLine} accessible accessibilityLabel={`${rivalryLength(days)}, winner gets a Power Day`}>
+      <Text style={type.bodySmall}>{rivalryLength(days)} · winner gets a </Text>
+      <PowerDayText style={styles.stakesPower} label="Power Day" onLight />
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
-  hero: { borderRadius: radius.hero, padding: space.xl, gap: space.lg },
-  heroTop: { flexDirection: 'row', alignItems: 'baseline', gap: space.md },
-  versus: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around' },
-  side: { alignItems: 'center', minWidth: 110 },
-  vs: { ...type.bodySmall, marginBottom: space.xxl + space.lg },
-  stakes: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    backgroundColor: colors.text,
-    borderRadius: radius.cardSm,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.md + 2,
+  hero: { borderRadius: radius.hero },
+  heroTop: {
+    flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingLeft: space.lg,
+    borderBottomWidth: 1.5, borderColor: colors.text,
   },
-  stakesText: { ...type.body, fontSize: 15, color: colors.surface, flex: 1 },
+  options: { width: 50, height: 48, alignItems: 'center', justifyContent: 'center' },
+  versus: { flexDirection: 'row', alignItems: 'center', paddingTop: space.lg },
+  side: { alignItems: 'center', flex: 1, minWidth: 0, paddingHorizontal: space.sm },
+  player: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  initial: { ...outline, width: 26, height: 26, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
+  score: { ...type.display, fontSize: 56, lineHeight: 70, letterSpacing: -3, textAlign: 'center', width: '100%' },
+  lead: { ...type.title, textAlign: 'center', fontSize: 18, paddingHorizontal: space.md, marginBottom: space.lg },
+  stakes: {
+    flexDirection: 'row', alignItems: 'center', backgroundColor: colors.text,
+    paddingVertical: space.md, paddingHorizontal: space.xs,
+  },
+  stakesLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' },
+  stakesPower: { ...type.bodySmall, fontFamily: fonts.medium },
+  stakesText: { ...type.label, fontSize: 12, textAlign: 'center', color: colors.surface, flex: 1 },
+  power: { borderColor: colors.textMuted, borderLeftWidth: 1, borderRightWidth: 1 },
+  multiplier: { ...type.chip, color: colors.highlight },
   challenge: { padding: space.lg, gap: space.lg },
   challengeTop: { flexDirection: 'row', alignItems: 'center', gap: space.md + 2 },
   challengeActions: { flexDirection: 'row', gap: space.md },
@@ -329,7 +330,5 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
   },
   strong: { fontFamily: fonts.medium, color: colors.text },
-  forfeit: { alignSelf: 'center', minHeight: 44, justifyContent: 'center', paddingHorizontal: space.md },
-  forfeitText: { fontFamily: fonts.medium, fontSize: 15, color: colors.textMuted, textDecorationLine: 'underline' },
   tabular: { fontVariant: ['tabular-nums'] },
 });

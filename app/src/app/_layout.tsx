@@ -126,6 +126,10 @@ function RootStack() {
             name="rivalry/new"
             options={{ presentation: 'modal', animation: reducedMotion ? 'fade' : 'slide_from_bottom' }}
           />
+          <Stack.Screen
+            name="rivalry/accepted"
+            options={{ presentation: 'fullScreenModal', animation: 'fade', animationDuration: 260, gestureEnabled: false }}
+          />
           <Stack.Screen name="settings/index" />
           <Stack.Screen name="settings/blocked" />
         </Stack.Protected>
