@@ -387,6 +387,21 @@ Status as of December 20, 2026. Update this list as items finish; the Build orde
 5. **Push notifications** for friend logs and rivalries (push tokens, sending from the server, saving the Settings toggles).
 6. **Launch prep.** Sentry, invite links (`fastfoodleague.live/i/<username>`), update the outdated Expo packages `expo-doctor` reports, then the TestFlight build, store listings, age rating and screenshots.
 
+## Launch roadmap
+
+How the app goes from a development build on one phone to the App Store. A development build still loads the app's code from the Mac running `npx expo start`; every build after it carries the code inside and runs on its own.
+
+1. **Finish the features in the development build.** Receipt scanning, badge awards, push notifications, Sign in with Apple and Google, Sentry and invite links, each tested on a real iPhone.
+2. **Preview build (optional).** `eas build --profile preview`: the same app with the code bundled in, no Mac or dev server needed. Installs from a link on registered phones (`eas device:create`), for a few friends to try.
+3. **Production build and TestFlight.** `eas build --profile production` then `eas submit` uploads it to App Store Connect. Testers install through TestFlight from an invite link without registering their phones. The first external test group needs a short Beta App Review (about a day). Waitlist signups get invited here.
+4. **App Store submission.** In App Store Connect: name, description, keywords, screenshots, the age rating questionnaire (13+), the App Privacy answers, and the privacy policy URL (`fastfoodleague.live/privacy`). Apple reviews it, usually within a day or two; social apps are often sent back once with questions.
+   - Apple's reviewer can't receive email codes, so submission needs a review account that signs in with a fixed code (server-side allowlist, never enabled for other emails), described in the review notes.
+   - Already covered for review: in-app account deletion, report and block on user content, the privacy policy, a minimum age of 13. Sign in with Apple is required because Google sign-in is offered.
+5. **Release.** Publish on the App Store.
+6. **Updates after launch.** JavaScript-only changes (screens, fixes, most features) ship as over-the-air updates with `eas update`, picked up the next time the app opens, with no review. Native changes (new native packages, permissions, the app icon) need a new production build and review.
+
+**Android** follows the same steps through Google Play: a $25 one-time developer account, an internal testing track instead of TestFlight, then review.
+
 ## Build order and acceptance criteria
 
 Build in this order; each step is done when its check passes on a real iPhone and a real Android phone.
