@@ -3,6 +3,7 @@ import { Ellipsis, Swords } from '@/components/icons';
 import { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { ProfileHeader, StatStrip, StatTile } from '@/components/ProfileParts';
+import { PlayerBadges } from '@/components/PlayerBadges';
 import { ReportBlockSheet } from '@/components/ReportBlockSheet';
 import { StackScreen } from '@/components/StackScreen';
 import { Button, Card, IconButton, SplitBar } from '@/components/ui';
@@ -100,6 +101,8 @@ export default function FriendProfile() {
           <SplitBar left={myPts} right={theirPts} />
         </Card>
       ) : null}
+
+      <PlayerBadges id={person.id} />
 
       <ReportBlockSheet
         userId={menu ? person.id : null}

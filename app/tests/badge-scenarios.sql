@@ -101,6 +101,15 @@ select pg_temp.visit(3, 'Sonic', 3000);  -- 3 reaches 110
 select pg_temp.ok(pg_temp.has(3, 'heavyweight-champ') and not pg_temp.has(1, 'heavyweight-champ'), 'passing takes the champ');
 delete from public.profiles where id = pg_temp.uid(3);
 select pg_temp.ok(pg_temp.has(1, 'heavyweight-champ'), 'a deleted champ crowns the next player');
+-- Anyone on the Everyone board shows their badges to every player; hidden strangers show none.
+select set_config('request.jwt.claim.sub', pg_temp.uid(7)::text, true);
+select pg_temp.ok(exists (select 1 from public.player_badges(pg_temp.uid(1)) where id = 'heavyweight-champ'), 'a stranger sees the champ''s badges');
+select pg_temp.ok(not exists (select 1 from public.player_badges(pg_temp.uid(5))), 'a hidden stranger shows no badges');
+insert into public.friendships (requester_id, addressee_id, status) values (pg_temp.uid(1), pg_temp.uid(7), 'blocked');
+select pg_temp.ok(not exists (select 1 from public.player_badges(pg_temp.uid(1))), 'blocked players show no badges');
+delete from public.friendships where requester_id = pg_temp.uid(1) and addressee_id = pg_temp.uid(7);
+select set_config('request.jwt.claim.sub', pg_temp.uid(5)::text, true);
+select pg_temp.ok(exists (select 1 from public.player_badges(pg_temp.uid(5))), 'players always see their own');
 -- Permanent badges stay when the visit that earned them is removed.
 update public.visits set status = 'removed' where user_id = pg_temp.uid(4) and chain = 'Pizza Hut';
 select pg_temp.ok(pg_temp.has(4, 'the-tourist'), 'permanent badges stay');

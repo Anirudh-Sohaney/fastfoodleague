@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { AppState, Alert } from 'react-native';
 import { supabase } from '@/lib/supabase';
 import type { Database } from '@/lib/database.types';
+import type { Badge, BadgeId } from './types';
 import { cardProfile, decodeSnapshot, type CardRow, type Snapshot } from './serverState';
 
 type Functions = Database['public']['Functions'];
@@ -156,6 +157,11 @@ export function useServerData(userId: string | null) {
     },
     [userId],
   );
+  const badgesOf = useCallback(async (target: string): Promise<Badge[]> => {
+    const { data: rows, error: failure } = await supabase.rpc('player_badges', { target });
+    if (failure) throw new Error('Badges are unavailable. Try again.');
+    return rows.map((b) => ({ id: b.id as BadgeId, name: b.name, description: b.description, earnedAt: b.earned_at, progress: null }));
+  }, []);
   const save = useCallback(async (write: () => PromiseLike<{ error: unknown }>) => {
     const id = account.current;
     if (!id) return false;
@@ -169,5 +175,5 @@ export function useServerData(userId: string | null) {
       return false;
     }
   }, []);
-  return { data, error, refresh, mutate, search, save, loading: !!userId && !data && !error };
+  return { data, error, refresh, mutate, search, badgesOf, save, loading: !!userId && !data && !error };
 }

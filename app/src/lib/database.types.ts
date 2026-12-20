@@ -647,6 +647,15 @@ export type Database = {
           visits: number;
         }[];
       };
+      player_badges: {
+        Args: { target: string };
+        Returns: {
+          description: string;
+          earned_at: string;
+          id: string;
+          name: string;
+        }[];
+      };
       public_cards: {
         Args: { ids: string[] };
         Returns: {

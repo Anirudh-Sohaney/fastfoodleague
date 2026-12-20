@@ -4,6 +4,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { LayoutAnimation, StyleSheet, Text, View } from 'react-native';
 import { HallOfShameHeader } from '@/components/HallOfShameHeader';
 import { ReportBlockSheet } from '@/components/ReportBlockSheet';
+import { PlayerBadges } from '@/components/PlayerBadges';
 import { StreakAvatar, StreakBadge } from '@/components/Streak';
 import { Screen, useTabClearance } from '@/components/Screen';
 import { Segmented } from '@/components/Segmented';
@@ -306,7 +307,7 @@ export default function Board() {
               </Press>
             ) : (
               <Text style={[type.bodySmall, styles.footnote]}>
-                Everyone on the app. Strangers only see your username, title and points.
+                Everyone on the app. Strangers only see your username, title, badges and points.
               </Text>
             )}
           </>
@@ -490,7 +491,7 @@ function MyCard({
   );
 }
 
-/** All a stranger gets: avatar, username, title, rank and points. No profile behind it. */
+/** All a stranger gets: avatar, username, title, rank, points and badges. No profile behind it. */
 function PublicCardSheet({ card, onClose, onReport }: { card: PublicCard | null; onClose: () => void; onReport: () => void }) {
   // Keep the last card while the sheet animates out.
   const [shown, setShown] = useState(card);
@@ -510,6 +511,9 @@ function PublicCardSheet({ card, onClose, onReport }: { card: PublicCard | null;
           <Text style={[type.bodyStrong, styles.cardStats]}>
             #{commas(shown.rank)} · {commas(shown.points)} pts
           </Text>
+          <View style={styles.cardBadges}>
+            <PlayerBadges id={shown.id} label={false} />
+          </View>
           <Button label="Report or block" variant="soft" onPress={onReport} style={{ alignSelf: 'stretch' }} />
         </View>
       ) : null}
@@ -622,6 +626,7 @@ const styles = StyleSheet.create({
 
   cardSheet: { alignItems: 'center', gap: space.md, paddingBottom: space.sm },
   cardStats: { fontVariant: ['tabular-nums'] },
+  cardBadges: { alignSelf: 'stretch' },
   titleChip: { borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: space.xs + 2, backgroundColor: colors.highlight, ...outline },
   titleChipText: { ...type.chip },
 });

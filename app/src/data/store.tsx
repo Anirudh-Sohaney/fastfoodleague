@@ -18,7 +18,7 @@ import {
   seedStrangers,
 } from './mock';
 import { rivalryLock, type RivalryLock } from './rules';
-import type { FeedPost, ParsedReceipt, Profile, ReceiptQuote, Rivalry } from './types';
+import type { Badge, FeedPost, ParsedReceipt, Profile, ReceiptQuote, Rivalry } from './types';
 import { useServerData } from './useServerData';
 import type { Boards, RecordCount } from './serverState';
 
@@ -55,6 +55,8 @@ type Store = {
   records: Record<string, RecordCount> | null;
   candidates: Profile[];
   searchUsers: (query: string, rivals?: boolean) => Promise<Profile[]>;
+  /** Another player's earned badges (anyone the viewer can see on a board). */
+  playerBadges: (id: string) => Promise<Badge[]>;
   session: Session;
   me: Profile;
   profiles: Profile[];
@@ -113,7 +115,7 @@ type Store = {
   setTitle: (title: string | null) => void | Promise<boolean>;
 };
 
-type ActionKey = Exclude<{ [K in keyof Store]: Store[K] extends (...args: never[]) => unknown ? K : never }[keyof Store], 'profile' | 'nameOf' | 'refreshProfile' | 'searchUsers'>;
+type ActionKey = Exclude<{ [K in keyof Store]: Store[K] extends (...args: never[]) => unknown ? K : never }[keyof Store], 'profile' | 'nameOf' | 'refreshProfile' | 'searchUsers' | 'playerBadges'>;
 type GameplayStore = Omit<Store, 'notifications' | 'reminder' | 'pushPrefs'>;
 const GameplayCtx = createContext<GameplayStore | null>(null);
 
@@ -495,6 +497,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const gameplay = useMemo<GameplayStore>(() => ({
     isDemo: !realUserId, backend: null, boards: null, records: null, candidates: [],
     searchUsers: async () => [],
+    // Demo players show the badge their title names.
+    playerBadges: async (id) => id === me.id ? badges.filter((b) => b.earnedAt)
+      : seedBadges.filter((b) => b.name === profile(id)?.title)
+        .map((b) => ({ ...b, earnedAt: b.earnedAt ?? new Date().toISOString(), progress: null })),
     session, me, profiles: visibleProfiles, friends, strangers, feed: visibleFeed, stops,
     rivalries: visibleRivalries, rivalryLock: myRivalryLock, badges, stats, sentRequests,
     incomingRequests, blocked, profile, nameOf, everyone, showOnEveryone, invitesSent, ...actions,
@@ -524,7 +530,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       rivalries: d?.rivalries ?? [], rivalryLock: d?.rivalryLock ?? null,
       badges: d?.badges ?? [], stats: d?.stats ?? { visits: 0, totalSpentCents: 0, topChain: null },
       sentRequests: d?.sentRequests ?? [], incomingRequests: d?.incomingRequests ?? [], blocked: d?.blocked ?? [],
-      profile: realProfile, nameOf, searchUsers: server.search,
+      profile: realProfile, nameOf, searchUsers: server.search, playerBadges: server.badgesOf,
       respondToFriend: (requester, accept) => server.mutate('respond_friend_request', { requester, accept }),
       sendFriendRequest: target => server.mutate('send_friend_request', { target }),
       removeFriend: other => server.mutate('remove_friend', { other }),
