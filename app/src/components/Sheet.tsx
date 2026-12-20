@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Animated, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, floatingShadow, outline, radius, space, type } from '@/theme/tokens';
 import { Press, type Icon } from './ui';
@@ -26,13 +26,14 @@ export function Sheet({
   useEffect(() => {
     if (visible) {
       Animated.parallel([
-        Animated.spring(y, { toValue: 0, useNativeDriver: true, damping: 22, stiffness: 220 }),
-        Animated.timing(fade, { toValue: 1, duration: 180, useNativeDriver: true }),
+        // Stiff and well damped: lands in about a quarter second without a long settle.
+        Animated.spring(y, { toValue: 0, useNativeDriver: true, damping: 30, stiffness: 420, restDisplacementThreshold: 1, restSpeedThreshold: 4 }),
+        Animated.timing(fade, { toValue: 1, duration: 140, useNativeDriver: true }),
       ]).start();
     } else if (mounted) {
       Animated.parallel([
-        Animated.timing(y, { toValue: 600, duration: 200, useNativeDriver: true }),
-        Animated.timing(fade, { toValue: 0, duration: 200, useNativeDriver: true }),
+        Animated.timing(y, { toValue: 600, duration: 160, easing: Easing.in(Easing.cubic), useNativeDriver: true }),
+        Animated.timing(fade, { toValue: 0, duration: 140, useNativeDriver: true }),
       ]).start(() => setMounted(false));
     }
   }, [visible, mounted, y, fade]);

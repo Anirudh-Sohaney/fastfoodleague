@@ -38,6 +38,9 @@ export const colors = {
   fireMustard: '#F5C46B',
   fireOrange: '#FF8A3D',
   fireRed: '#E65747',
+  // Power Day fire on light cards (challenge rows): darker so it reads on cream.
+  fireInkRed: '#A3300A',
+  fireInkOrange: '#C2410C',
 } as const;
 
 // JetBrains Mono everywhere; bold is reserved for headings. Emphasis elsewhere
@@ -92,4 +95,10 @@ export const blockColors = { day: '#B8E68F', night: '#598675' } as const;
 export const blockTerrain = {
   day: { bank: '#fff1ce', water: '#6bcddd', glint: '#cbf7fc', curb: '#c8bd9e', road: '#9999a2', marking: '#fffbea' },
   night: { bank: '#898792', water: '#52618e', glint: '#999bc2', curb: '#545960', road: '#505264', marking: '#b2b7c4' },
+} as const;
+
+// Flat fills for the tug-of-war illustration.
+export const tugColors = {
+  red: '#ED4B36', blue: '#8DBAF3', fries: '#FFBD26', gold: '#FFCE37',
+  rope: '#CD914E', braid: '#FFDF90', chalk: '#BAA67B', center: '#977D4F',
 } as const;

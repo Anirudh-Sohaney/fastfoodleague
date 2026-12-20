@@ -36,7 +36,7 @@ export function ReceiptCard({ receipt }: { receipt: ParsedReceipt }) {
     >
       <View style={styles.paper}>
         <Text style={styles.head}>
-          {receipt.chain.toUpperCase()} #{receipt.storeNumber}
+          {receipt.chain.toUpperCase()}{receipt.storeNumber ? ` #${receipt.storeNumber}` : ''}
         </Text>
         <View style={styles.between}>
           <Text style={type.receiptSmall}>
@@ -63,7 +63,7 @@ export function PaperReceipt({ receipt, dim }: { receipt: ParsedReceipt; dim?: b
   return (
     <View style={[styles.paperReceipt, dim && { backgroundColor: colors.receiptPaperDim }]}>
       <Text style={[styles.pHead, { color: ink }]}>
-        {receipt.chain.toUpperCase()} #{receipt.storeNumber}
+        {receipt.chain.toUpperCase()}{receipt.storeNumber ? ` #${receipt.storeNumber}` : ''}
       </Text>
       <Text style={[styles.pLine, { color: ink, textAlign: 'center' }]}>{stamp}</Text>
       <View style={styles.pRule} />

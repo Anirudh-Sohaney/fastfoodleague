@@ -50,7 +50,7 @@ export function Field({
           ) : null}
           <TextInput
             accessibilityLabel={label}
-            placeholderTextColor={colors.lockedIcon}
+            placeholderTextColor={colors.textMuted}
             selectionColor={colors.primary}
             style={[styles.input, big && styles.bigText, style]}
             onFocus={(e) => {

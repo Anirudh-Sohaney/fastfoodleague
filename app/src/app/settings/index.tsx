@@ -3,9 +3,12 @@ import {
   Ban,
   Bell,
   BellOff,
+  Camera,
   ChevronRight,
+  CircleUserRound,
   Clock,
   FileText,
+  ImagePlus,
   LogOut,
   ShieldCheck,
   Swords,
@@ -14,12 +17,13 @@ import {
   Users,
 } from '@/components/icons';
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
-import { Linking, StyleSheet, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, Linking, StyleSheet, Switch, Text, View } from 'react-native';
 import { Field } from '@/components/Field';
-import { Sheet } from '@/components/Sheet';
+import { Sheet, SheetAction } from '@/components/Sheet';
 import { StackScreen } from '@/components/StackScreen';
-import { Button, Card, Divider, Press, SectionLabel, type Icon } from '@/components/ui';
+import { Avatar, Button, Card, Divider, Press, SectionLabel, type Icon } from '@/components/ui';
 import { useStore } from '@/data/store';
+import { pickPhoto, type PhotoSource } from '@/lib/avatar';
 import { clock } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
 import { PRIVACY_URL, TERMS_URL } from '@/lib/links';
@@ -45,6 +49,38 @@ export default function Settings() {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState(false);
   const [permission, setPermission] = useState<ReminderPermission>('undetermined');
+  const [photoSheet, setPhotoSheet] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState<'checking' | 'removing' | null>(null);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const hasPhoto = !!store.me.photo;
+
+  const choosePhoto = async (source: PhotoSource) => {
+    setPhotoError(null);
+    const picked = await pickPhoto(source).catch(() => null);
+    if (picked === 'denied') {
+      setPhotoError('Allow camera access in Settings to take a photo.');
+      return;
+    }
+    if (!picked) return;
+    setPhotoBusy('checking');
+    const error = await store.setPhoto(picked);
+    setPhotoBusy(null);
+    if (error) {
+      haptic.warn();
+      setPhotoError(error);
+    } else {
+      haptic.success();
+      setPhotoSheet(false);
+    }
+  };
+  const clearPhoto = async () => {
+    setPhotoError(null);
+    setPhotoBusy('removing');
+    const error = await store.removePhoto();
+    setPhotoBusy(null);
+    if (error) setPhotoError(error);
+    else setPhotoSheet(false);
+  };
 
   useEffect(() => {
     reminderPermission().then(setPermission);
@@ -59,7 +95,15 @@ export default function Settings() {
 
   return (
     <StackScreen title="Settings">
-      <SectionLabel style={{ marginTop: 0 }}>Daily reminder</SectionLabel>
+      <SectionLabel style={{ marginTop: 0 }}>Profile</SectionLabel>
+      <Group>
+        <Row icon={CircleUserRound} label="Profile photo" onPress={() => setPhotoSheet(true)}>
+          <Avatar name={store.me.firstName} tone={store.me.avatarTone} size={32} photo={store.me.photo} />
+          <Chevron />
+        </Row>
+      </Group>
+
+      <SectionLabel>Daily reminder</SectionLabel>
       <Group>
         <Row icon={Bell} label="Remind me to log">
           <Toggle
@@ -149,6 +193,39 @@ export default function Settings() {
               </Press>
             );
           })}
+        </View>
+      </Sheet>
+
+      <Sheet
+        visible={photoSheet}
+        onClose={() => {
+          if (photoBusy) return;
+          setPhotoSheet(false);
+          setPhotoError(null);
+        }}
+        title="Profile photo"
+      >
+        <View style={{ gap: space.md }}>
+          <Text style={type.bodySmall}>
+            Only you and your friends see it. Every photo is checked first, and anything inappropriate is turned away.
+          </Text>
+          {photoBusy ? (
+            <View style={styles.photoBusy} accessibilityLiveRegion="polite">
+              <ActivityIndicator color={colors.text} />
+              <Text style={type.bodyStrong}>{photoBusy === 'checking' ? 'Checking your photo…' : 'Removing…'}</Text>
+            </View>
+          ) : (
+            <View>
+              <SheetAction icon={ImagePlus} label="Choose from library" onPress={() => choosePhoto('library')} />
+              <SheetAction icon={Camera} label="Take a photo" onPress={() => choosePhoto('camera')} />
+              {hasPhoto ? <SheetAction icon={Trash2} label="Remove photo" destructive onPress={clearPhoto} /> : null}
+            </View>
+          )}
+          {photoError ? (
+            <Text style={[type.bodySmall, { color: colors.leaderText }]} accessibilityLiveRegion="polite">
+              {photoError}
+            </Text>
+          ) : null}
         </View>
       </Sheet>
 
@@ -265,6 +342,7 @@ function Toggle({ value, onChange, label }: { value: boolean; onChange: (v: bool
 }
 
 const styles = StyleSheet.create({
+  photoBusy: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.md, minHeight: 120 },
   row: {
     flexDirection: 'row',
     alignItems: 'center',

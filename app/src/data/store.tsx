@@ -5,6 +5,8 @@ import { groupStops, readNeighborhood, recent, visiblePosts, type Stop } from '@
 import { chainName } from '@/lib/chains';
 import { money } from '@/lib/format';
 import * as auth from '@/lib/auth';
+import * as avatar from '@/lib/avatar';
+import type { Picked } from '@/lib/avatar';
 import { supabase, supabaseConfigured } from '@/lib/supabase';
 import {
   ME_ID,
@@ -18,10 +20,11 @@ import {
   seedStrangers,
 } from './mock';
 import { rivalryLock, type RivalryLock } from './rules';
-import type { FeedPost, ParsedReceipt, Profile, ReceiptQuote, Rivalry } from './types';
+import type { Badge, FeedPost, ParsedReceipt, Profile, ReceiptQuote, Rivalry } from './types';
+import { useServerData } from './useServerData';
+import type { Boards, RecordCount } from './serverState';
 
-// In-memory app state. Every action here maps to a Supabase query or Edge
-// Function in the spec; swap the bodies, keep the signatures.
+// Auth and demo state live here. Real accounts override gameplay with server RPC responses below.
 
 type Session = {
   signedIn: boolean;
@@ -48,6 +51,14 @@ const PROFILE_CACHE = 'ffl.me';
 const SIGNED_OUT: Session = { signedIn: false, firstName: '', username: '', birthYear: null, onboarded: false };
 
 type Store = {
+  isDemo: boolean;
+  backend: null | { loading: boolean; ready: boolean; error: string | null; refresh: () => Promise<void> };
+  boards: Boards | null;
+  records: Record<string, RecordCount> | null;
+  candidates: Profile[];
+  searchUsers: (query: string, rivals: boolean, signal: AbortSignal) => Promise<Profile[]>;
+  /** Another player's earned badges (anyone the viewer can see on a board). */
+  playerBadges: (id: string, signal: AbortSignal) => Promise<Badge[]>;
   session: Session;
   me: Profile;
   profiles: Profile[];
@@ -61,7 +72,7 @@ type Store = {
   notifications: typeof seedNotifications;
   sentRequests: string[];
   incomingRequests: Profile[];
-  respondToFriend: (id: string, accept: boolean) => void;
+  respondToFriend: (id: string, accept: boolean) => void | Promise<boolean>;
   blocked: Profile[];
   reminder: { enabled: boolean; hour: number; minute: number };
   pushPrefs: { friendLogs: boolean; rivalries: boolean };
@@ -88,25 +99,28 @@ type Store = {
   logReceipt: (r: ParsedReceipt, q: ReceiptQuote) => void;
   /** Why you can't start or accept a rivalry right now (one rivalry at a time), or null. */
   rivalryLock: RivalryLock | null;
-  respondToRivalry: (id: string, accept: boolean) => void;
-  createRivalry: (opponentId: string, days: number) => void;
+  respondToRivalry: (id: string, accept: boolean) => void | Promise<boolean>;
+  createRivalry: (opponentId: string, days: number) => void | Promise<boolean>;
   /** Give up your active rivalry: it ends now and the other player wins (a normal loss). */
-  forfeitRivalry: (id: string) => void;
+  forfeitRivalry: (id: string) => void | Promise<boolean>;
   /** Dev only (test accounts on the server): stop waiting out the multiplier day. */
-  skipRivalryWait: () => void;
-  sendFriendRequest: (id: string) => void;
+  skipRivalryWait: () => void | Promise<boolean>;
+  sendFriendRequest: (id: string) => void | Promise<boolean>;
   /** Unfriend; the other person isn't notified. */
-  removeFriend: (id: string) => void;
-  block: (id: string) => void;
-  unblock: (id: string) => void;
-  report: (targetUserId: string, postId?: string) => void;
+  removeFriend: (id: string) => void | Promise<boolean>;
+  block: (id: string) => void | Promise<boolean>;
+  unblock: (id: string) => void | Promise<boolean>;
+  report: (targetUserId: string, postId?: string, reason?: string) => void | Promise<boolean>;
   markNotificationsRead: () => void;
   setReminder: (r: Store['reminder']) => void;
   setPushPrefs: (p: Store['pushPrefs']) => void;
-  setTitle: (title: string) => void;
+  setTitle: (title: string | null) => void | Promise<boolean>;
+  /** Upload a profile photo; resolves to an error message, or null once it passed the server check. */
+  setPhoto: (photo: Picked) => Promise<string | null>;
+  removePhoto: () => Promise<string | null>;
 };
 
-type ActionKey = Exclude<{ [K in keyof Store]: Store[K] extends (...args: never[]) => unknown ? K : never }[keyof Store], 'profile' | 'nameOf' | 'refreshProfile'>;
+type ActionKey = Exclude<{ [K in keyof Store]: Store[K] extends (...args: never[]) => unknown ? K : never }[keyof Store], 'profile' | 'nameOf' | 'refreshProfile' | 'searchUsers' | 'playerBadges'>;
 type GameplayStore = Omit<Store, 'notifications' | 'reminder' | 'pushPrefs'>;
 const GameplayCtx = createContext<GameplayStore | null>(null);
 
@@ -116,6 +130,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session>(SIGNED_OUT);
   const [authState, setAuthState] = useState<AuthState>({ ready: !supabaseConfigured, needsProfile: null, resume: false });
   const userIdRef = useRef<string | null>(null);
+  const profileLoad = useRef<{
+    id: string;
+    controller: AbortController;
+    result: ReturnType<Store['refreshProfile']>;
+  } | null>(null);
+  const [realUserId, setRealUserId] = useState<string | null>(null);
+  const server = useServerData(realUserId);
   const [invitesSent, setInvitesSent] = useState(0);
   const [badges, setBadges] = useState(seedBadges);
   const [profiles, setProfiles] = useState(seedProfiles);
@@ -160,37 +181,41 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [profileIds, blockedIds, addedIds],
   );
   const now = useExpiryClock(feed, notifications);
+  const serverNow = useExpiryClock(server.data?.feed ?? [], server.data?.notifications ?? []);
   const history = useMemo(() => visiblePosts(feed, new Set(visibleProfiles.map(p => p.id))), [feed, visibleProfiles]);
   const visibleFeed = useMemo(() => recent(history, now), [history, now]);
   const stops = useMemo(() => groupStops(history, neighborhood.names, now), [history, neighborhood.names, now]);
   // Append only when a new restaurant arrives. Expiry and membership changes
   // can remove visits but never reassign a lot or keep a visitor's identity.
-  if (signedIn && stops.some((stop, i) => neighborhood.names[i] !== stop.chain)) {
+  if (signedIn && !realUserId && stops.some((stop, i) => neighborhood.names[i] !== stop.chain)) {
     setNeighborhood({ key: neighborhood.key, names: stops.map(stop => stop.chain) });
   }
   useEffect(() => {
-    if (!signedIn || !neighborhood.key) return;
+    if (!signedIn || realUserId || !neighborhood.key) return;
     try {
       localStorage.setItem(neighborhood.key, JSON.stringify(neighborhood.names));
     } catch {
       // Keep the neighborhood in memory if device storage is full.
     }
-  }, [signedIn, neighborhood]);
+  }, [signedIn, realUserId, neighborhood]);
   const visibleRivalries = useMemo(() => rivalries.filter((r) => !blockedIds.includes(r.challengerId) && !blockedIds.includes(r.opponentId)), [rivalries, blockedIds]);
   // Recomputed when rivalries change; a Power Day lock that runs out mid-session clears on the next change.
   const myRivalryLock = useMemo(() => rivalryLock(rivalries, ME_ID), [rivalries]);
   const visibleNotifications = useMemo(() => recent(notifications, now).filter((n) => !blockedIds.includes(n.userId)), [notifications, blockedIds, now]);
   const incomingRequests = useMemo(() => seedStrangers.filter((p) => incomingIds.includes(p.id) && !blockedIds.includes(p.id)), [incomingIds, blockedIds]);
-  const everyone = useMemo(
-    () => [
+  const everyone = useMemo(() => {
+    const players = [
       // Players who aren't your friends (seed friends count here for a new account), then friends and you.
       ...[...seedEveryone, ...seedProfiles].filter(
         (p) => p.id !== ME_ID && !blockedIds.includes(p.id) && !profileIds.has(p.id),
       ),
       ...visibleProfiles,
-    ],
-    [blockedIds, profileIds, visibleProfiles],
-  );
+    ];
+    // Demo stand-in for the server's Heavyweight Champ: all-time #1, ties to whoever got there first.
+    const champ = players.reduce<Profile | null>((best, p) => !best || p.totalPoints > best.totalPoints
+      || (p.totalPoints === best.totalPoints && p.reachedAt < best.reachedAt) ? p : best, null);
+    return players.map((p) => p === champ && p.id !== ME_ID ? { ...p, title: 'Heavyweight Champ' } : p);
+  }, [blockedIds, profileIds, visibleProfiles]);
   const nameOf = useCallback(
     (p: Profile) => (p.id === ME_ID || friends.some((f) => f.id === p.id) ? p.firstName : `@${p.username}`),
     [friends],
@@ -210,8 +235,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
     },
     signIn: (s, opts) => {
+      if (!opts?.fresh) { userIdRef.current = null; setRealUserId(null); }
       const isNew = !!opts?.isNew;
-      // Real accounts start empty until each screen reads from Supabase; only dev mock sign-ins get seed data.
+      // Real accounts stay empty while the initial RPC snapshot loads; demo sign-ins get seeds.
       const empty = isNew || !!opts?.fresh;
       // A returning sign-in gets the seeded test account; a new sign-up starts empty.
       const seedMe = seedProfiles.find((p) => p.id === ME_ID)!;
@@ -227,8 +253,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         reachedAt: new Date().toISOString(),
         streakDays: 0,
       }] : seedProfiles);
-      const key = 'ffl.block.' + (opts?.fresh ? userIdRef.current : 'dev.' + s.username);
-      const saved = isNew ? [] : readNeighborhood(key);
+      const key = opts?.fresh ? '' : 'ffl.block.dev.' + s.username;
+      const saved = isNew || opts?.fresh ? [] : readNeighborhood(key);
       setNeighborhood({ key, names: saved });
       setFeed(empty ? [] : seedFeed);
       setRivalries(empty ? [] : seedRivalries);
@@ -248,10 +274,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     finishOnboarding: () => setSession((s) => ({ ...s, onboarded: true })),
     markInviteSent: () => setInvitesSent((n) => n + 1),
     signOut: () => {
+      profileLoad.current?.controller.abort();
+      userIdRef.current = null;
+      setRealUserId(null);
       setSession(SIGNED_OUT);
       setAuthState({ ready: true, needsProfile: null, resume: false });
       localStorage.removeItem(PROFILE_CACHE);
-      if (supabaseConfigured) auth.signOut().catch(() => {});
+      // Parked, not revoked: signing back in with the same email soon needs no code.
+      if (supabaseConfigured) auth.parkSession().catch(() => {});
     },
     deleteAccount: async () => {
       const accountId = userIdRef.current;
@@ -261,11 +291,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
       if (accountId) localStorage.removeItem('ffl.block.' + accountId);
       localStorage.removeItem(PROFILE_CACHE);
+      userIdRef.current = null;
+      setRealUserId(null);
       setSession(SIGNED_OUT);
       setAuthState({ ready: true, needsProfile: null, resume: false });
       return true;
     },
     logReceipt: (r, q) => {
+      if (userIdRef.current) return; // Receipt submission is deliberately unavailable for real accounts.
       const now = new Date().toISOString();
       const chain = chainName(r.chain);
       setFeed((f) => [
@@ -384,10 +417,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (id) supabase.from('profile_private').update({ show_on_everyone: on }).eq('id', id).then(() => {});
     },
     setTitle: (title) => setProfiles((ps) => ps.map((p) => (p.id === ME_ID ? { ...p, title } : p))),
+    // Demo only: the photo stays on this device and skips the server check.
+    setPhoto: async (photo) => {
+      setProfiles((ps) => ps.map((p) => (p.id === ME_ID ? { ...p, photo: { uri: photo.uri, key: photo.uri } } : p)));
+      return null;
+    },
+    removePhoto: async () => {
+      setProfiles((ps) => ps.map((p) => (p.id === ME_ID ? { ...p, photo: null } : p)));
+      return null;
+    },
   } satisfies Pick<Store, ActionKey>), []);
 
   const applyProfile = useCallback((p: auth.MyProfile, isNew: boolean) => {
     userIdRef.current = p.id;
+    setRealUserId(p.id);
     localStorage.setItem(PROFILE_CACHE, JSON.stringify(p));
     actions.signIn({ firstName: p.first_name, username: p.username, birthYear: p.birth_year }, { isNew, fresh: true });
     setShowOnEveryone(p.show_on_everyone);
@@ -401,40 +444,74 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [actions]);
 
   const loadSession = useCallback(async (s: AuthSession | null, isNew = false, atLaunch = false) => {
+    // A parked session belongs to someone who signed out: stay on Welcome until they sign in
+    // again (resumeParked clears it). At launch, revoke it once it is too old to resume.
+    if (s && auth.hasParked()) {
+      if (atLaunch) auth.expireParked().catch(() => {});
+      s = null;
+    }
     if (!s) {
+      profileLoad.current?.controller.abort();
       userIdRef.current = null;
+      setRealUserId(null);
       setSession(SIGNED_OUT);
       setAuthState({ ready: true, needsProfile: null, resume: false });
       return 'needsProfile' as const;
     }
-    try {
-      const p = await Promise.race([
-        auth.fetchMyProfile(),
-        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 6000)),
-      ]);
-      if (p) {
-        applyProfile(p, isNew);
-        return 'signedIn' as const;
-      }
-      setAuthState({
-        ready: true,
-        needsProfile: s.user.app_metadata?.provider === 'email' ? 'email' : 'social',
-        resume: atLaunch,
-      });
-      return 'needsProfile' as const;
-    } catch {
-      // Offline on launch: fall back to the last profile this phone saw for the same user.
-      let p: auth.MyProfile | null = null;
-      try {
-        const cached = localStorage.getItem(PROFILE_CACHE);
-        p = cached ? (JSON.parse(cached) as auth.MyProfile) : null;
-      } catch {
-        // Unreadable cache: treat as signed out below.
-      }
-      if (p && p.id === s.user.id) applyProfile(p, false);
-      else setAuthState({ ready: true, needsProfile: null, resume: false });
-      return 'error' as const;
+    // OTP and link verification also emit SIGNED_IN. Share that lookup, but
+    // always read again after creating a profile or changing accounts.
+    if (userIdRef.current && userIdRef.current !== s.user.id) {
+      userIdRef.current = null;
+      setRealUserId(null);
+      setSession(SIGNED_OUT);
+      setAuthState({ ready: false, needsProfile: null, resume: false });
     }
+    const existing = profileLoad.current;
+    if (!isNew && existing?.id === s.user.id && !existing.controller.signal.aborted) return existing.result;
+    existing?.controller.abort();
+    const controller = new AbortController();
+    const load = async () => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const p = await Promise.race([
+          auth.fetchMyProfile(controller.signal),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error('timeout')), 6000);
+          }),
+        ]);
+        if (controller.signal.aborted || (p && p.id !== s.user.id)) return 'error' as const;
+        if (p) {
+          applyProfile(p, isNew);
+          return 'signedIn' as const;
+        }
+        setAuthState({
+          ready: true,
+          needsProfile: s.user.app_metadata?.provider === 'email' ? 'email' : 'social',
+          resume: atLaunch,
+        });
+        return 'needsProfile' as const;
+      } catch {
+        if (controller.signal.aborted) return 'error' as const;
+        // Offline on launch: fall back to the last profile this phone saw for the same user.
+        let p: auth.MyProfile | null = null;
+        try {
+          const cached = localStorage.getItem(PROFILE_CACHE);
+          p = cached ? (JSON.parse(cached) as auth.MyProfile) : null;
+        } catch {
+          // Unreadable cache: treat as signed out below.
+        }
+        if (p && p.id === s.user.id) applyProfile(p, false);
+        else setAuthState({ ready: true, needsProfile: null, resume: false });
+        return 'error' as const;
+      } finally {
+        clearTimeout(timer);
+        controller.abort();
+        if (profileLoad.current?.controller === controller) profileLoad.current = null;
+      }
+    };
+    const result = load();
+    profileLoad.current = { id: s.user.id, controller, result };
+    return result;
   }, [applyProfile]);
 
   const refreshProfile = useCallback(async (opts?: { isNew?: boolean }) => {
@@ -454,32 +531,111 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!supabaseConfigured) return;
+    let deferred: ReturnType<typeof setTimeout> | undefined;
     const { data } = supabase.auth.onAuthStateChange((event, s) => {
       // supabase-js: don't await other Supabase calls inside this callback; defer them.
-      if (event === 'INITIAL_SESSION') {
-        setTimeout(() => loadSession(s, false, true), 0);
-      } else if (event === 'SIGNED_OUT') {
-        setTimeout(() => loadSession(null), 0);
-      } else if (event === 'SIGNED_IN' && s?.user.id !== userIdRef.current) {
-        setTimeout(() => loadSession(s), 0);
-      }
+      if (event !== 'INITIAL_SESSION' && event !== 'SIGNED_OUT' && event !== 'SIGNED_IN') return;
+      clearTimeout(deferred);
+      if (!s || s.user.id !== profileLoad.current?.id) profileLoad.current?.controller.abort();
+      deferred = setTimeout(() => {
+        if (event === 'SIGNED_IN' && s?.user.id === userIdRef.current) return;
+        void loadSession(event === 'SIGNED_OUT' ? null : s, false, event === 'INITIAL_SESSION');
+      }, 0);
     });
-    return () => data.subscription.unsubscribe();
+    return () => {
+      clearTimeout(deferred);
+      profileLoad.current?.controller.abort();
+      data.subscription.unsubscribe();
+    };
   }, [loadSession]);
 
   const gameplay = useMemo<GameplayStore>(() => ({
+    isDemo: !realUserId, backend: null, boards: null, records: null, candidates: [],
+    searchUsers: async () => [],
+    // Demo players show the badge their title names.
+    playerBadges: async (id) => id === me.id ? badges.filter((b) => b.earnedAt)
+      : seedBadges.filter((b) => b.name === (everyone.find((p) => p.id === id) ?? profile(id))?.title)
+        .map((b) => ({ ...b, earnedAt: b.earnedAt ?? new Date().toISOString(), progress: null })),
     session, me, profiles: visibleProfiles, friends, strangers, feed: visibleFeed, stops,
     rivalries: visibleRivalries, rivalryLock: myRivalryLock, badges, stats, sentRequests,
     incomingRequests, blocked, profile, nameOf, everyone, showOnEveryone, invitesSent, ...actions,
     auth: authState, refreshProfile,
   }), [session, me, visibleProfiles, friends, strangers, visibleFeed, stops, visibleRivalries, myRivalryLock, badges,
     stats, sentRequests, incomingRequests, blocked, profile, nameOf, everyone, showOnEveryone, invitesSent, actions,
-    authState, refreshProfile]);
+    authState, refreshProfile, realUserId]);
+  const realGameplay = useMemo<GameplayStore>(() => {
+    if (!realUserId) return gameplay;
+    const d = server.data;
+    const ps = d?.profiles ?? [];
+    const own = ps.find(p => p.id === realUserId);
+    const friends = ps.filter(p => p.id !== realUserId);
+    const people = d?.people ?? new Map<string, Profile>();
+    const realProfile = (id: string) => people.get(id);
+    const nameOf = (p: Profile) => p.id === realUserId || friends.some(f => f.id === p.id) ? p.firstName : `@${p.username}`;
+    return {
+      ...gameplay, isDemo: false,
+      backend: { loading: server.loading, ready: !!server.data, error: server.error, refresh: server.refresh },
+      boards: d?.boards ?? null, records: d?.records ?? null,
+      me: own ?? { id: realUserId, username: session.username, firstName: session.firstName, avatarTone: 'primary',
+        title: null, totalPoints: 0, streakDays: 0, weekPoints: 0, weekVisits: 0, visitCount: 0,
+        totalSpentCents: 0, topChain: null, reachedAt: '' },
+      profiles: ps, friends, strangers: [], everyone: [...people.values()].filter(p => !d?.blocked.some(b => b.id===p.id)),
+      candidates: (d?.candidates ?? []).map(c => people.get(c.id)!).filter(Boolean),
+      feed: recent(d?.feed ?? [], serverNow), stops: groupStops(d?.feed ?? [], d?.shops ?? [], serverNow),
+      rivalries: d?.rivalries ?? [], rivalryLock: d?.rivalryLock ?? null,
+      badges: d?.badges ?? [], stats: d?.stats ?? { visits: 0, totalSpentCents: 0, topChain: null },
+      sentRequests: d?.sentRequests ?? [], incomingRequests: d?.incomingRequests ?? [], blocked: d?.blocked ?? [],
+      profile: realProfile, nameOf, searchUsers: server.search, playerBadges: server.badgesOf,
+      respondToFriend: (requester, accept) => server.mutate('respond_friend_request', { requester, accept }),
+      sendFriendRequest: target => server.mutate('send_friend_request', { target }),
+      removeFriend: other => server.mutate('remove_friend', { other }),
+      block: other => server.mutate('block_user', { other }),
+      unblock: other => server.mutate('unblock_user', { other }),
+      createRivalry: (opponent, length_days) => server.mutate('create_rivalry', { opponent, length_days }),
+      respondToRivalry: (rivalry, accept) => server.mutate('respond_rivalry', { rivalry, accept }),
+      forfeitRivalry: rivalry => server.mutate('forfeit_rivalry', { rivalry }),
+      skipRivalryWait: () => server.mutate('dev_skip_rivalry_wait', {}),
+      setTitle: title => {
+        const badge = d?.badges.find(b => b.name === title)?.id;
+        if (title===null) return server.mutate('set_title', { badge: null });
+        return badge ? server.mutate('set_title', { badge }) : Promise.resolve(false);
+      },
+      setPhoto: async photo => {
+        const result = await avatar.uploadPhoto(realUserId, photo);
+        if (!result.ok) return result.message;
+        await server.refresh();
+        return null;
+      },
+      removePhoto: async () => {
+        const result = await avatar.removePhoto();
+        if (!result.ok) return result.message;
+        await server.refresh();
+        return null;
+      },
+      logReceipt: () => {},
+      report: async (target_user_id, feed_post_id, reason = 'Something else') => {
+        return server.save(() => supabase.from('reports').insert({ target_user_id, feed_post_id, reason }));
+      },
+      setReminder: r => {
+        const time = r.enabled ? `${String(r.hour).padStart(2,'0')}:${String(r.minute).padStart(2,'0')}` : null;
+        void server.save(() => supabase.from('profile_private').update({reminder_time:time}).eq('id',realUserId))
+          .then(ok => { if(ok) setReminder(r); });
+      },
+      setShowOnEveryone: on => {
+        void server.save(() => supabase.from('profile_private').update({show_on_everyone:on}).eq('id',realUserId))
+          .then(ok => { if(ok) { setShowOnEveryone(on); void server.refresh(); } });
+      },
+      markNotificationsRead: () => {
+        const ids = (d?.notifications ?? []).filter(n => !n.read).map(n => n.id);
+        if (ids.length) void server.mutate('mark_notifications_read', { ids });
+      },
+    };
+  }, [realUserId, gameplay, server, serverNow, session.username, session.firstName]);
   const value = useMemo<Store>(() => ({
-    ...gameplay, notifications: visibleNotifications, reminder, pushPrefs,
-  }), [gameplay, visibleNotifications, reminder, pushPrefs]);
+    ...realGameplay, notifications: realUserId ? recent(server.data?.notifications ?? [], serverNow) : visibleNotifications, reminder, pushPrefs,
+  }), [realGameplay, realUserId, server.data, serverNow, visibleNotifications, reminder, pushPrefs]);
 
-  return <Ctx.Provider value={value}><GameplayCtx.Provider value={gameplay}>{children}</GameplayCtx.Provider></Ctx.Provider>;
+  return <Ctx.Provider value={value}><GameplayCtx.Provider value={realGameplay}>{children}</GameplayCtx.Provider></Ctx.Provider>;
 }
 
 export function useStore() {

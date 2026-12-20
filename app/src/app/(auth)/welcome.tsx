@@ -23,12 +23,17 @@ import { Reveal } from '@/components/SplashReveal';
 import { STICKER, StickerButton } from '@/components/Sticker';
 import { Press } from '@/components/ui';
 import { useStore } from '@/data/store';
-import { sendCode } from '@/lib/auth';
+import { resumeParked, sendCode } from '@/lib/auth';
 import { supabaseConfigured } from '@/lib/supabase';
 import { PRIVACY_URL, TERMS_URL } from '@/lib/links';
 import { colors, fonts, radius, space } from '@/theme/tokens';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+/** Resolve to the task's result, or null if it takes longer than `ms`. */
+function within<T>(ms: number, task: () => Promise<T>): Promise<T | null> {
+  return Promise.race([task(), new Promise<null>((resolve) => setTimeout(() => resolve(null), ms))]);
+}
 
 type Mode = 'signin' | 'signup';
 const MODES: { key: Mode; label: string }[] = [
@@ -58,7 +63,7 @@ const MOCK_PROVIDER_NAME = 'Riley';
 
 export default function Welcome() {
   const insets = useSafeAreaInsets();
-  const { signIn, auth } = useStore();
+  const { signIn, auth, refreshProfile } = useStore();
   const [mode, setMode] = useState<Mode>('signup');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -94,10 +99,21 @@ export default function Welcome() {
     if (!supabaseConfigured) return router.push(next);
     setSending(true);
     setEmailError(null);
-    const res = await sendCode(address, mode, name.trim());
-    setSending(false);
-    if (res.ok) router.push(next);
-    else setEmailError(res.message);
+    try {
+      // Signed out on this phone in the last couple of days with the same email: no code needed.
+      // Never let this hold the button: after a few seconds fall back to sending a code.
+      if (!signup) {
+        const resumed = await within(8000, async () => (await resumeParked(address)) && (await refreshProfile()) === 'signedIn');
+        if (resumed) return;
+      }
+      const res = await within(20000, () => sendCode(address, mode, name.trim()));
+      if (res?.ok) router.push(next);
+      else setEmailError(res?.message ?? 'Couldn’t reach the server. Try again.');
+    } catch {
+      setEmailError('Couldn’t send the code. Check your connection and try again.');
+    } finally {
+      setSending(false);
+    }
   };
   // Apple and Google ask for nothing beyond their own sheet: Google's account picker, or
   // the Apple ID prompt. No email code and no birth year; the name comes from the account.
@@ -197,7 +213,8 @@ export default function Welcome() {
           <StickerButton label={sending ? 'Sending code…' : cta} disabled={!ready} onPress={submit} />
         </Reveal>
 
-        <Reveal order={4} style={{ gap: space.md }}>
+        {/* Hidden for real accounts until Apple and Google sign-in work (needs the device build). */}
+        {supabaseConfigured ? null : <Reveal order={4} style={{ gap: space.md }}>
           <View style={styles.or}>
             <View style={styles.rule} />
             <Text style={styles.orText}>or</Text>
@@ -218,7 +235,7 @@ export default function Welcome() {
             fg={colors.surface}
             style={{ marginTop: space.sm }}
           />
-        </Reveal>
+        </Reveal>}
 
         <Reveal order={5}>
           <Text style={styles.legal}>

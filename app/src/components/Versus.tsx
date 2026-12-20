@@ -48,6 +48,8 @@ const T = {
   loopsAt: 1900,
 } as const;
 const END = T.buttonAt + T.button; // 2100
+/** How long an accepted challenge rests on the finished scene before leaving. */
+const DONE_HOLD_MS = 1600;
 
 // Jagged crack: 8 points, 7 straight segments, as fractions of the split's width/height.
 const CRACK = [
@@ -103,12 +105,16 @@ export function Versus({
   terms,
   onBack,
   onChallenge,
+  onDone,
 }: {
   me: VsSide;
   rival: VsSide;
   terms: string;
   onBack: () => void;
-  onChallenge: () => void;
+  /** Sending a challenge: ends on a Challenge button. */
+  onChallenge?: () => void;
+  /** An accepted challenge: no button; after the intro and a short hold, or a tap, this runs. */
+  onDone?: () => void;
 }) {
   const reduce = useReducedMotion();
   const insets = useSafeAreaInsets();
@@ -131,6 +137,20 @@ export function Versus({
     return () => cancelAnimation(t);
     // `ready` only flips once, so later re-measures never restart the clock.
   }, [reduce, ready, t]);
+
+  // Accepted: hold on the finished scene, then move on by itself.
+  const [ended, setEnded] = useState(reduce);
+  useAnimatedReaction(
+    () => t.value >= END,
+    (now, prev) => {
+      if (now && !prev) scheduleOnRN(setEnded, true);
+    },
+  );
+  useEffect(() => {
+    if (!ended || !onDone) return;
+    const id = setTimeout(onDone, DONE_HOLD_MS);
+    return () => clearTimeout(id);
+  }, [ended, onDone]);
 
   // Skipping past the landing must not trigger the haptic.
   useAnimatedReaction(
@@ -223,9 +243,14 @@ export function Versus({
           <Animated.Text style={[type.bodySmall, styles.terms, termsStyle]}>{terms}</Animated.Text>
         </ScrollView>
 
-        <Animated.View style={[styles.footer, { paddingBottom: insets.bottom + space.lg }, buttonStyle]}>
-          <Button label={`CHALLENGE ${rival.label.toUpperCase()}`} onPress={onChallenge} />
-        </Animated.View>
+        {onChallenge ? (
+          <Animated.View style={[styles.footer, { paddingBottom: insets.bottom + space.lg }, buttonStyle]}>
+            <Button label={`CHALLENGE ${rival.label.toUpperCase()}`} onPress={onChallenge} />
+          </Animated.View>
+        ) : null}
+        {onDone && ended ? (
+          <Pressable style={StyleSheet.absoluteFill} onPress={onDone} accessibilityRole="button" accessibilityLabel="Go to the rivalry" />
+        ) : null}
 
         <Animated.View style={[styles.back, { top: insets.top + space.sm }, backStyle]}>
           <IconButton icon={ChevronLeft} label="Back" onPress={onBack} tint={colors.surface} fill={colors.chromeOnRed} />

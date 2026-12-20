@@ -3,7 +3,7 @@
 // land on the same shop. Shared by the Block, posts and (later) receipt parsing.
 
 /** Supported chains: display name, then aliases written as plain words. */
-const KNOWN: [string, ...string[]][] = [
+export const KNOWN: [string, ...string[]][] = [
   ["McDonald's", 'mcdonalds', 'mcdonald', 'mcd', 'mcds', 'mickey ds', 'maccas'],
   ['Taco Bell', 'taco bell', 'taco bell cantina'],
   ['Chick-fil-A', 'chick fil a', 'chik fil a', 'chick fila', 'chickfila', 'chick fil et', 'cfa'],
@@ -77,4 +77,9 @@ export function chainKey(name: string) {
 /** The name to show: the official spelling for known chains, else the trimmed input. */
 export function chainName(name: string) {
   return lookup(name).display ?? name.trim().replace(/\s+/g, ' ');
+}
+
+/** The official name when `name` is a supported chain, else null. */
+export function knownChain(name: string): string | null {
+  return lookup(name).display;
 }

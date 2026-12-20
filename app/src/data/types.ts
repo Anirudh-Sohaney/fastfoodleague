@@ -3,8 +3,13 @@
 
 export type AvatarTone = 'primary' | 'win' | 'highlight' | 'soft' | 'ink';
 
+/** A profile photo URL plus a stable cache key (the storage path), so a re-signed URL doesn't reload it. */
+export type Photo = { uri: string; key: string };
+
 export type Profile = {
   id: string;
+  /** Self and friends only, after the server's content check. Strangers never have one. */
+  photo?: Photo | null;
   username: string;
   firstName: string;
   avatarTone: AvatarTone;
@@ -63,6 +68,8 @@ export type FeedPost =
       loserId: string;
       winnerPoints: number;
       loserPoints: number;
+      tie?: boolean;
+      forfeitedBy?: string | null;
       createdAt: string;
     };
 
@@ -86,7 +93,13 @@ export type Rivalry = {
   waitSkipped?: boolean;
 };
 
-export type BadgeId = 'drive-thru-demon' | 'big-spender' | 'baja-blast-addict' | 'loyal-soldier' | 'the-tourist';
+export type BadgeId =
+  | 'drive-thru-demon'
+  | 'big-spender'
+  | 'baja-blast-addict'
+  | 'loyal-soldier'
+  | 'the-tourist'
+  | 'heavyweight-champ';
 
 export type Badge = {
   id: BadgeId;

@@ -72,8 +72,8 @@ export function ReportBlockSheet({
           </Text>
           <Button
             label="Remove friend"
-            onPress={() => {
-              if (userId) store.removeFriend(userId);
+            onPress={async () => {
+              if (userId && await store.removeFriend(userId) === false) return;
               haptic.warn();
               close();
               onRemoved?.();
@@ -89,8 +89,8 @@ export function ReportBlockSheet({
               key={r}
               icon={Flag}
               label={r}
-              onPress={() => {
-                if (userId) store.report(userId, postId);
+              onPress={async () => {
+                if (userId && await store.report(userId, postId, r) === false) return;
                 haptic.success();
                 setStep('done');
               }}
@@ -105,8 +105,8 @@ export function ReportBlockSheet({
           </Text>
           <Button
             label="Block"
-            onPress={() => {
-              if (userId) store.block(userId);
+            onPress={async () => {
+              if (userId && await store.block(userId) === false) return;
               haptic.warn();
               close();
               onBlocked?.();

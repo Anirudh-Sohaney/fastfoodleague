@@ -26,7 +26,8 @@ export default function Notifications() {
     if (n.kind === 'logged') router.navigate('/feed');
     else if (n.kind === 'rivalry') router.navigate('/rivals');
     else if (n.kind === 'friend_request') router.push('/friends');
-    else router.push({ pathname: '/friend/[id]', params: { id: n.userId } });
+    else if (n.userId === store.me.id) router.navigate('/you');
+    else if (store.friends.some(p => p.id===n.userId)) router.push({ pathname: '/friend/[id]', params: { id: n.userId } });
   };
 
   const group = (label: string, items: Notification[], first: boolean) =>
@@ -47,7 +48,7 @@ export default function Notifications() {
                   style={styles.row}
                   accessibilityLabel={`${name} ${n.text}`}
                 >
-                  <Avatar name={name} tone={who.avatarTone} size={40} />
+                  <Avatar name={name} tone={who.avatarTone} size={40} photo={who.photo} />
                   <Text style={[type.body, { flex: 1, color: colors.textMuted }]}>
                     <Text style={{ fontFamily: fonts.medium, color: colors.text }}>{name}</Text> {n.text}
                   </Text>

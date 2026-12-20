@@ -12,9 +12,11 @@ const NETWORK = 'Can’t reach the server. Check your connection and try again.'
 
 function authMessage(e: unknown, fallback: string): string {
   if (!isAuthApiError(e)) return NETWORK;
-  // The project-wide email cap (a few an hour on Supabase's built-in mailer) is different from
-  // the once-a-minute limit per address, so say which one it is.
+  // Supabase uses the same code for the once-a-minute limit per address ("you can only request
+  // this after 42 seconds") and the project-wide hourly cap, so tell them apart by the message.
   if (e.code === 'over_email_send_rate_limit') {
+    const wait = /after (\d+) seconds?/i.exec(e.message)?.[1];
+    if (wait) return `We just sent you a code. Wait ${wait} seconds to get another, or use the one in your inbox.`;
     return 'We’ve hit our email limit for now. Try again in an hour.';
   }
   if (e.status === 429 || e.code === 'over_request_rate_limit') {
@@ -32,6 +34,14 @@ export const AUTH_REDIRECT = Linking.createURL('auth');
  * first name so the username step can prefill it if the user comes back through the link.
  */
 export async function sendCode(email: string, mode: 'signin' | 'signup', firstName?: string): Promise<Result> {
+  // A parked session for another account (or an expired one) is revoked before a new code.
+  if (hasParked()) await signOut();
+  // Sign-up never emails an existing account; send them to sign in instead.
+  if (mode === 'signup') {
+    const { data: exists, error: lookup } = await supabase.rpc('account_exists', { email });
+    if (lookup) return { ok: false, field: 'email', message: NETWORK };
+    if (exists) return { ok: false, field: 'email', message: 'An account already exists. Try signing in instead.' };
+  }
   const { error } = await supabase.auth.signInWithOtp({
     email,
     options: {
@@ -61,8 +71,8 @@ export async function verifyCode(email: string, code: string): Promise<Result> {
 }
 
 /** The signed-in user's profile, or null when they haven't finished sign-up. Throws on network errors. */
-export async function fetchMyProfile(): Promise<MyProfile | null> {
-  const { data, error } = await supabase.rpc('get_my_profile');
+export async function fetchMyProfile(signal: AbortSignal): Promise<MyProfile | null> {
+  const { data, error } = await supabase.rpc('get_my_profile').abortSignal(signal);
   if (error) throw error;
   return data?.[0] ?? null;
 }
@@ -90,7 +100,7 @@ export async function saveProfile(input: { firstName: string; username: string; 
     case 'birth_year_required':
       return { ok: false, message: 'Add your birth year first.' };
     default:
-      return { ok: false, message: 'Something went wrong. Try again.' };
+      return { ok: false, message: 'Couldn’t save your profile. Try again.' };
   }
 }
 
@@ -98,12 +108,74 @@ export async function saveProfile(input: { firstName: string; username: string; 
 export async function deleteAccount(): Promise<boolean> {
   const { error } = await supabase.functions.invoke('delete-account', { body: {} });
   if (error) return false;
+  clearParked();
   await supabase.auth.signOut({ scope: 'local' });
   return true;
 }
 
 export async function signOut() {
+  clearParked();
   await supabase.auth.signOut();
+}
+
+// Codes are for new accounts and for coming back after a while. Signing out parks the session
+// on this phone instead of revoking it; signing back in with the same email within PARK_DAYS
+// picks it up again without an email. A different email, sign-up, or an expired park revokes
+// it properly. The session was already stored on this phone, so parking stores nothing new.
+const PARKED = 'ffl.parked';
+const PARK_DAYS = 2;
+type Parked = { email: string; userId: string; until: number };
+
+function readParked(): Parked | null {
+  try {
+    const raw = localStorage.getItem(PARKED);
+    return raw ? (JSON.parse(raw) as Parked) : null;
+  } catch {
+    return null;
+  }
+}
+
+function clearParked() {
+  localStorage.removeItem(PARKED);
+}
+
+/** True while a signed-out session is parked on this phone, expired or not. */
+export function hasParked() {
+  return readParked() !== null;
+}
+
+/** Sign out without revoking: keep the session for a quick return. Falls back to a full sign-out. */
+export async function parkSession() {
+  const { data } = await supabase.auth.getSession();
+  const user = data.session?.user;
+  if (!user?.email) return signOut();
+  const parked: Parked = { email: user.email.toLowerCase(), userId: user.id, until: Date.now() + PARK_DAYS * 86400000 };
+  localStorage.setItem(PARKED, JSON.stringify(parked));
+}
+
+/** Revoke a parked session that has expired (called at launch). */
+export async function expireParked() {
+  const parked = readParked();
+  if (parked && parked.until <= Date.now()) await signOut();
+}
+
+/**
+ * Sign back in without a code when this email's session is parked and fresh. Returns false when a
+ * code is needed; any stale or other account's parked session is revoked first.
+ */
+export async function resumeParked(email: string): Promise<boolean> {
+  const parked = readParked();
+  if (!parked) return false;
+  const fresh = parked.email === email.trim().toLowerCase() && parked.until > Date.now();
+  if (fresh) {
+    const { data, error } = await supabase.auth.getSession();
+    if (!error && data.session?.user.id === parked.userId) {
+      clearParked();
+      return true;
+    }
+  }
+  await signOut();
+  return false;
 }
 
 /** Sign in from the email link's redirect (tokens arrive in the URL fragment). */

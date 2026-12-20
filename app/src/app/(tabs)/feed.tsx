@@ -1,6 +1,16 @@
 import { router, useFocusEffect } from 'expo-router';
-import { memo, useCallback, useState } from 'react';
-import { BackHandler, FlatList, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { memo, useCallback, useRef, useState } from 'react';
+import {
+  Animated as RNAnimated,
+  BackHandler,
+  Easing as RNEasing,
+  FlatList,
+  Platform,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import Animated, { FadeInDown, SlideOutDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BlockFace, BlockMap } from '@/components/BlockMap';
@@ -10,7 +20,8 @@ import { useTabClearance } from '@/components/Screen';
 import { BlockTitle } from '@/components/TabTitles';
 import { Button, EmptyState, IconButton, Press } from '@/components/ui';
 import { POWER_DAY } from '@/data/rules';
-import { ME_ID, useGameplayStore, useStore } from '@/data/store';
+import { useGameplayStore, useStore } from '@/data/store';
+import { useReducedMotion } from '@/hooks/useReducedMotion';
 import type { FeedPost } from '@/data/types';
 import { dayLabel, time } from '@/lib/format';
 import { chainKey, chainName } from '@/lib/chains';
@@ -27,6 +38,19 @@ export default function Feed() {
   const mapWidth = Math.min(width, 520);
   const compact = width < 390;
   const [night, setNight] = useState(false);
+  // Drives the map's day/night crossfade natively; flipping it never re-renders the map.
+  const nightness = useRef(new RNAnimated.Value(0)).current;
+  const reducedMotion = useReducedMotion();
+  const toggleNight = () => {
+    const next = !night;
+    setNight(next);
+    RNAnimated.timing(nightness, {
+      toValue: next ? 1 : 0,
+      duration: reducedMotion ? 0 : 260,
+      easing: RNEasing.inOut(RNEasing.quad),
+      useNativeDriver: Platform.OS !== 'web',
+    }).start();
+  };
   const [all, setAll] = useState(false);
   const [selection, setSelection] = useState<string>();
   // Tapping open ground on the map closes the visits popup until a shop is tapped again.
@@ -68,13 +92,13 @@ export default function Feed() {
 
   const openPostMenu = useCallback((post: FeedPost) => {
     const author = post.kind === 'rivalry_result' ? post.winnerId : post.userId;
-    if (author === ME_ID && post.kind !== 'rivalry_result') return;
+    if (author === store.me.id && post.kind !== 'rivalry_result') return;
     haptic.warn();
     setMenu({
-      userId: author === ME_ID && post.kind === 'rivalry_result' ? post.loserId : author,
+      userId: author === store.me.id && post.kind === 'rivalry_result' ? post.loserId : author,
       postId: post.id,
     });
-  }, []);
+  }, [store.me.id]);
 
   const backgroundColor = night ? blockColors.night : blockColors.day;
   const rows = hidden ? [] : activity ? posts : current.visits;
@@ -158,7 +182,7 @@ export default function Feed() {
           <BlockMap
             width={width}
             height={height}
-            night={night}
+            nightness={nightness}
             stops={stops}
             selected={dismissed ? -1 : selected}
             focus={selected}
@@ -185,7 +209,7 @@ export default function Feed() {
         <Press
           style={styles.round}
           accessibilityLabel={night ? 'Switch to day' : 'Switch to night'}
-          onPress={() => setNight(!night)}
+          onPress={toggleNight}
         >
           {night ? <Sun size={21} color={colors.text} /> : <Moon size={21} color={colors.text} />}
         </Press>
@@ -253,7 +277,7 @@ const PostRow = memo(function PostRow({
   const id = post.kind === 'rivalry_result' ? post.winnerId : post.userId;
   const author = store.profile(id);
   if (!author) return null;
-  const name = id === ME_ID ? 'You' : author.firstName;
+  const name = id === store.me.id ? 'You' : store.nameOf(author);
   let headline = name;
   let detail: string | undefined;
   if (post.kind === 'logged' && activity) headline += ' · ' + chainName(post.chain);
@@ -262,14 +286,15 @@ const PostRow = memo(function PostRow({
     detail = 'For ' + post.reason;
   }
   if (post.kind === 'rivalry_result') {
-    const other = post.loserId === ME_ID ? 'you' : store.profile(post.loserId)?.firstName;
-    headline += ` beat ${other} ${post.winnerPoints}–${post.loserPoints}`;
-    detail = `${POWER_DAY.win}× Power Day`;
+    const opponent = store.profile(post.loserId);
+    const other = post.loserId === store.me.id ? 'you' : opponent ? store.nameOf(opponent) : 'their rival';
+    headline += ` ${post.tie ? 'tied' : 'beat'} ${other} ${post.winnerPoints}–${post.loserPoints}`;
+    detail = post.tie ? 'Dead heat' : post.forfeitedBy ? 'Forfeit' : `${POWER_DAY.win}× Power Day`;
   }
   return (
     <View style={[styles.panel, last && styles.panelBottom]}>
       <Press
-        onPress={() => id !== ME_ID && router.push({ pathname: '/friend/[id]', params: { id } })}
+        onPress={() => store.friends.some(p => p.id===id) && router.push({ pathname: '/friend/[id]', params: { id } })}
         onLongPress={() => onLongPress(post)}
         delayLongPress={350}
         haptics={false}

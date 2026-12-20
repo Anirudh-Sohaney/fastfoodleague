@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Banknote, ChevronDown, Crown, CupSoda, Globe, Shield } from '@/components/icons';
+import { Banknote, ChevronDown, Crown, CupSoda, Globe, Shield, Trophy } from '@/components/icons';
 import { StyleSheet, Text, View } from 'react-native';
 import type { Badge, BadgeId, Profile } from '@/data/types';
 import { shortDate } from '@/lib/format';
 import { colors, fonts, outline, radius, space, type } from '@/theme/tokens';
+import { Sheet } from './Sheet';
 import { STICKER } from './Sticker';
 import { StreakAvatar, StreakBadge } from './Streak';
 import { Num, ProgressBar, Press, type Icon } from './ui';
@@ -14,6 +15,7 @@ export const badgeIcon: Record<BadgeId, Icon> = {
   'baja-blast-addict': CupSoda,
   'loyal-soldier': Shield,
   'the-tourist': Globe,
+  'heavyweight-champ': Trophy,
 };
 
 export function ProfileHeader({ profile, onTitlePress }: { profile: Profile; onTitlePress?: () => void }) {
@@ -26,7 +28,7 @@ export function ProfileHeader({ profile, onTitlePress }: { profile: Profile; onT
   return (
     <View style={styles.header}>
       <View style={styles.avatarWrap}>
-        <StreakAvatar name={profile.firstName} tone={profile.avatarTone} size={104} streak={profile.streakDays} animate />
+        <StreakAvatar name={profile.firstName} tone={profile.avatarTone} size={104} streak={profile.streakDays} animate photo={profile.photo} />
       </View>
       {chip ? (
         onTitlePress ? (
@@ -99,25 +101,61 @@ export function StatTile({
   );
 }
 
-export function BadgeGrid({ badges }: { badges: Badge[] }) {
+// How to earn each badge, in full. The server decides who has them; this is only the explanation.
+const badgeHowTo: Record<BadgeId, { short: string; earn: string; keep: string }> = {
+  'big-spender': { short: '$30+ order', earn: 'Log one order that totals $30 or more.', keep: 'Yours for good once earned.' },
+  'drive-thru-demon': {
+    short: '#1 this week',
+    earn: "Be #1 on your friends' board this week, with at least one friend on it. Weeks start Monday.",
+    keep: "It moves when a friend passes you or a new week starts and you're not on top. Take #1 back to earn it again.",
+  },
+  'baja-blast-addict': { short: '5 Taco Bell in 7 days', earn: 'Log 5 Taco Bell runs within any 7 days.', keep: 'Yours for good once earned.' },
+  'loyal-soldier': { short: '10 at one chain', earn: 'Log 10 runs at the same chain.', keep: 'Yours for good once earned.' },
+  'the-tourist': { short: '10 chains', earn: 'Log runs at 10 different chains.', keep: 'Yours for good once earned.' },
+  'heavyweight-champ': {
+    short: '#1 everyone',
+    earn: 'Be #1 on the Everyone board, all time. Only one player in the whole app holds it.',
+    keep: 'When someone passes you, it goes to them.',
+  },
+};
+
+// JetBrains Mono glyphs are 0.6em wide. Shrink a badge name until its longest word fits on one
+// line, so narrow phones never split a word ("Heavyweigh / t").
+const NAME_SIZE = 15;
+function nameSize(name: string, cell: number | undefined) {
+  if (!cell) return NAME_SIZE;
+  const inner = cell - outline.borderWidth * 2 - space.xs * 2 - 2;
+  const longest = Math.max(...name.split(' ').map((w) => w.length));
+  return Math.min(NAME_SIZE, Math.floor((inner / (longest * 0.6)) * 10) / 10);
+}
+
+/** Badge tiles. Tapping one opens what it is and how to earn it, unless `details` is off (e.g. inside another sheet). */
+export function BadgeGrid({ badges, details = true }: { badges: Badge[]; details?: boolean }) {
   const [w, setW] = useState(0);
+  const [open, setOpen] = useState<Badge | null>(null);
   const cell = w > 0 ? (w - space.md * 2) / 3 : undefined;
   return (
+    <>
     <View style={styles.grid} onLayout={(e) => setW(e.nativeEvent.layout.width)}>
       {badges.map((b) => {
         const IconCmp = badgeIcon[b.id];
         const earned = !!b.earnedAt;
         return (
-          <View
+          <Press
             key={b.id}
             style={[styles.badge, { width: cell }]}
-            accessible
+            disabled={!details}
+            onPress={() => setOpen(b)}
+            accessibilityRole={details ? 'button' : undefined}
             accessibilityLabel={`${b.name}. ${earned ? 'Earned' : b.description}`}
+            accessibilityHint={details ? 'Shows how to earn it' : undefined}
           >
             <View style={[styles.badgeIcon, { backgroundColor: earned ? colors.primary : colors.lockedBadge }]}>
               <IconCmp size={26} color={earned ? colors.onPrimary : colors.lockedIcon} strokeWidth={2} />
             </View>
-            <Text style={styles.badgeName}>{b.name}</Text>
+            <Text style={[styles.badgeName, { fontSize: nameSize(b.name, cell), lineHeight: Math.round(nameSize(b.name, cell) * 1.27) }]}>
+              {b.name}
+            </Text>
             {earned ? (
               <Text style={styles.badgeMeta} numberOfLines={1}>
                 {shortDate(b.earnedAt!)}
@@ -130,12 +168,50 @@ export function BadgeGrid({ badges }: { badges: Badge[] }) {
                 </Text>
               </View>
             ) : (
-              <Text style={styles.badgeMeta}>Reach #1</Text>
+              <Text style={styles.badgeMeta}>{badgeHowTo[b.id].short}</Text>
             )}
-          </View>
+          </Press>
         );
       })}
     </View>
+    {details ? <BadgeSheet badge={open} onClose={() => setOpen(null)} /> : null}
+    </>
+  );
+}
+
+function BadgeSheet({ badge, onClose }: { badge: Badge | null; onClose: () => void }) {
+  // Keep the last badge while the sheet slides out.
+  const [shown, setShown] = useState(badge);
+  if (badge && badge !== shown) setShown(badge);
+  const IconCmp = shown ? badgeIcon[shown.id] : null;
+  const earned = !!shown?.earnedAt;
+  const how = shown ? badgeHowTo[shown.id] : null;
+  return (
+    <Sheet visible={!!badge} onClose={onClose}>
+      {shown && IconCmp && how ? (
+        <View style={styles.sheetBody}>
+          <View style={[styles.sheetIcon, { backgroundColor: earned ? colors.primary : colors.lockedBadge }]}>
+            <IconCmp size={40} color={earned ? colors.onPrimary : colors.lockedIcon} strokeWidth={2} />
+          </View>
+          <Text style={[type.title, { textAlign: 'center' }]}>{shown.name}</Text>
+          <Text style={[type.bodyStrong, { textAlign: 'center' }]}>
+            {earned ? `Earned ${shortDate(shown.earnedAt!)}` : 'Not earned yet'}
+          </Text>
+          {!earned && shown.progress ? (
+            <View style={styles.sheetProgress}>
+              <ProgressBar value={shown.progress.current} total={shown.progress.total} />
+              <Text style={styles.badgeMeta}>
+                {shown.progress.unit === 'dollars'
+                  ? `$${shown.progress.current} of $${shown.progress.total}`
+                  : `${shown.progress.current} of ${shown.progress.total} ${shown.progress.unit}`}
+              </Text>
+            </View>
+          ) : null}
+          <Text style={[type.body, { textAlign: 'center' }]}>{how.earn}</Text>
+          <Text style={[type.bodySmall, { textAlign: 'center' }]}>{how.keep}</Text>
+        </View>
+      ) : null}
+    </Sheet>
   );
 }
 
@@ -183,7 +259,7 @@ const styles = StyleSheet.create({
     ...outline,
     borderRadius: radius.card,
     paddingVertical: space.lg,
-    paddingHorizontal: space.sm,
+    paddingHorizontal: space.xs,
     alignItems: 'center',
     gap: space.sm,
   },
@@ -197,4 +273,7 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   badgeProgress: { alignSelf: 'stretch', gap: 6, paddingHorizontal: space.sm },
+  sheetBody: { alignItems: 'center', gap: space.md, paddingBottom: space.sm },
+  sheetIcon: { width: 80, height: 80, borderRadius: 40, alignItems: 'center', justifyContent: 'center' },
+  sheetProgress: { alignSelf: 'stretch', gap: 6, paddingHorizontal: space.xl },
 });

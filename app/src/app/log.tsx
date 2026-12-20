@@ -1,21 +1,26 @@
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { router } from 'expo-router';
 import { TrendingUp, X, Zap, ZapOff } from '@/components/icons';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PaperReceipt, ReceiptCard } from '@/components/Receipt';
 import { Button, IconButton, Press } from '@/components/ui';
 import { quoteReceipt, sampleParsedReceipt } from '@/data/mockServer';
 import { VISIT_CAP_LABEL } from '@/data/rules';
-import { ME_ID, useGameplayStore, useStore } from '@/data/store';
+import { useGameplayStore, useStore } from '@/data/store';
 import type { ParsedReceipt, ReceiptQuote } from '@/data/types';
 import { money } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
+import type { ReadReceipt } from '@/lib/receipt/parse';
+import { captureToken, previewMultiplier, readPhoto, submitReceipt, toParsed, type CaptureToken } from '@/lib/receipt/scan';
 import { syncReminder } from '@/lib/reminder';
 import { colors, floatingShadow, fonts, radius, space, type } from '@/theme/tokens';
 
-type Phase = 'aim' | 'reading' | 'confirm' | 'failed';
+type Phase = 'aim' | 'reading' | 'confirm' | 'sending' | 'notice';
+type Notice = { title: string; body: string; action: string; onPress: () => void };
+
+const UNREADABLE = 'Flatten it out, get the total and time in frame, and try again.';
 
 export default function Log() {
   const insets = useSafeAreaInsets();
@@ -29,48 +34,129 @@ export default function Log() {
   const [torch, setTorch] = useState(false);
   const [phase, setPhase] = useState<Phase>('aim');
   const [receipt, setReceipt] = useState<ParsedReceipt | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [multiplier, setMultiplier] = useState(1);
   const cameraRef = useRef<CameraView>(null);
+  // Real accounts: what ML Kit read, the photo it came from, and this camera session's token.
+  const readRef = useRef<{ receipt: ReadReceipt; text: string; photo: { uri: string; width: number } } | null>(null);
+  const tokenRef = useRef<Promise<CaptureToken | null> | null>(null);
   const live = Platform.OS !== 'web' && permission?.granted;
+  const isDemo = store.isDemo;
+  const refresh = store.backend?.refresh;
 
   useEffect(() => {
     if (Platform.OS !== 'web' && permission && !permission.granted && permission.canAskAgain) requestPermission();
   }, [permission, requestPermission]);
 
+  // The PRD's capture token: asked for when the camera opens, single use, 5 minutes.
+  useEffect(() => {
+    if (isDemo) return;
+    tokenRef.current = captureToken();
+    previewMultiplier().then(setMultiplier);
+  }, [isDemo]);
+
+  const freshToken = useCallback(async () => {
+    const current = await tokenRef.current;
+    if (current && current.expiresAt - Date.now() > 20_000) return current;
+    tokenRef.current = captureToken();
+    return tokenRef.current;
+  }, []);
+
   const quote = useMemo<ReceiptQuote | null>(
-    () => (receipt ? quoteReceipt(receipt) : null),
-    [receipt],
+    () => (receipt ? quoteReceipt(receipt, isDemo ? 1 : multiplier) : null),
+    [isDemo, receipt, multiplier],
+  );
+
+  const rescan = useCallback(() => {
+    setReceipt(null);
+    setNotice(null);
+    readRef.current = null;
+    setPhase('aim');
+  }, []);
+
+  const show = useCallback((n: Notice) => {
+    setNotice(n);
+    setPhase('notice');
+  }, []);
+
+  const unreadable = useCallback(
+    () => show({ title: 'Couldn’t read the receipt', body: UNREADABLE, action: 'Rescan', onPress: rescan }),
+    [show, rescan],
   );
 
   const shoot = async () => {
     haptic.shutter();
     setPhase('reading');
-    try {
-      if (live) await cameraRef.current?.takePictureAsync({ quality: 0.6, skipProcessing: false });
-    } catch {
-      // Fall through to the sample parse while the ML Kit pipeline is pending.
+    if (isDemo) {
+      try {
+        if (live) await cameraRef.current?.takePictureAsync({ quality: 0.6, skipProcessing: false });
+      } catch {
+        // The demo always shows the sample receipt.
+      }
+      setTimeout(() => {
+        setReceipt(sampleParsedReceipt());
+        setPhase('confirm');
+      }, 900);
+      return;
     }
-    // TODO(receipt-pipeline): run ML Kit text recognition and the chain parsers here.
-    setTimeout(() => {
-      setReceipt(sampleParsedReceipt());
-      setPhase('confirm');
-    }, 900);
+    if (!live) return unreadable();
+    let picture: { uri: string; width: number } | undefined;
+    try {
+      picture = await cameraRef.current?.takePictureAsync({ quality: 0.8 });
+    } catch {
+      picture = undefined;
+    }
+    if (!picture) return unreadable();
+    const read = await readPhoto(picture.uri);
+    if (!read?.parsed.ok) return unreadable();
+    readRef.current = { receipt: read.parsed.receipt, text: read.text, photo: { uri: picture.uri, width: picture.width } };
+    setReceipt(toParsed(read.parsed.receipt));
+    setPhase('confirm');
   };
 
-  const rescan = () => {
-    setReceipt(null);
-    setPhase('aim');
+  const done = useCallback(() => {
+    void refresh?.();
+    // The PRD's moment for the notification prompt: right after a logged run.
+    syncReminder(reminder, true);
+    router.dismissTo('/feed');
+  }, [refresh, reminder]);
+
+  const send = async () => {
+    const read = readRef.current;
+    if (!read) return;
+    setPhase('sending');
+    const token = await freshToken();
+    if (!token) {
+      return show({ title: 'Couldn’t send the receipt', body: 'Check your connection and try again.', action: 'Try again', onPress: send });
+    }
+    const outcome = await submitReceipt(store.me.id, token.token, read.photo, read.receipt, read.text);
+    // Only retry and rescan stay in the camera and need a fresh token.
+    tokenRef.current = outcome.kind === 'counted' || outcome.kind === 'held' ? null : captureToken();
+    switch (outcome.kind) {
+      case 'counted':
+        haptic.success();
+        return done();
+      case 'held':
+        return show({ title: 'Under review', body: 'Points are added if it checks out.', action: 'Done', onPress: done });
+      case 'duplicate':
+        return show({ title: 'Already logged', body: 'This receipt was already logged.', action: 'Rescan', onPress: rescan });
+      case 'unverified':
+        return show({ title: 'Couldn’t verify this receipt', body: UNREADABLE, action: 'Rescan', onPress: rescan });
+      case 'error':
+        return show({ title: 'Couldn’t send the receipt', body: outcome.message, action: 'Try again', onPress: send });
+    }
   };
 
   const logIt = () => {
     if (!receipt || !quote) return;
+    if (!isDemo) return void send();
     haptic.success();
     store.logReceipt(receipt, quote);
-    // The PRD's moment for the notification prompt: right after a logged run.
     syncReminder(reminder, true);
     router.dismissTo('/feed');
   };
 
-  const dimmed = phase === 'confirm' || phase === 'failed';
+  const dimmed = phase === 'confirm' || phase === 'sending' || phase === 'notice';
 
   return (
     <View style={styles.root}>
@@ -140,10 +226,17 @@ export default function Log() {
         <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim }]} pointerEvents="none" />
       ) : null}
 
-      {phase === 'confirm' && receipt && quote ? (
-        <ConfirmSheet receipt={receipt} quote={quote} onRescan={rescan} onLog={logIt} bottomInset={insets.bottom} />
+      {(phase === 'confirm' || phase === 'sending') && receipt && quote ? (
+        <ConfirmSheet
+          receipt={receipt}
+          quote={quote}
+          sending={phase === 'sending'}
+          onRescan={rescan}
+          onLog={logIt}
+          bottomInset={insets.bottom}
+        />
       ) : null}
-      {phase === 'failed' ? <FailedSheet onRescan={rescan} bottomInset={insets.bottom} /> : null}
+      {phase === 'notice' && notice ? <NoticeSheet notice={notice} bottomInset={insets.bottom} /> : null}
     </View>
   );
 }
@@ -175,12 +268,14 @@ function ReceiptPoints({ target }: { target: number }) {
 function ConfirmSheet({
   receipt,
   quote,
+  sending,
   onRescan,
   onLog,
   bottomInset,
 }: {
   receipt: ParsedReceipt;
   quote: ReceiptQuote;
+  sending: boolean;
   onRescan: () => void;
   onLog: () => void;
   bottomInset: number;
@@ -190,15 +285,16 @@ function ConfirmSheet({
 
   const passLine = useMemo(() => {
     if (quote.points === 0) return null;
-    const me = store.profiles.find((p) => p.id === ME_ID)!;
+    const me = store.profiles.find((p) => p.id === store.me.id);
+    if (!me) return null;
     const after = me.totalPoints + quote.points;
     const passed = store.profiles
-      .filter((p) => p.id !== ME_ID && p.totalPoints >= me.totalPoints && p.totalPoints < after)
+      .filter((p) => p.id !== store.me.id && p.totalPoints >= me.totalPoints && p.totalPoints < after)
       .sort((a, b) => b.totalPoints - a.totalPoints);
     if (passed.length === 0) return null;
-    const newRank = store.profiles.filter((p) => p.id !== ME_ID && p.totalPoints >= after).length + 1;
+    const newRank = store.profiles.filter((p) => p.id !== store.me.id && p.totalPoints >= after).length + 1;
     return `Passes ${passed[0].firstName} for #${newRank}`;
-  }, [quote.points, store.profiles]);
+  }, [quote.points, store.profiles, store.me.id]);
 
   const capped = quote.countedCents < receipt.totalCents;
   const boost = quote.multiplier > 1 ? 'Power Day' : 'after a rivalry loss';
@@ -227,24 +323,23 @@ function ConfirmSheet({
       </View>
 
       <View style={styles.actions}>
-        <Button label="Rescan" variant="soft" style={{ flex: 1 }} onPress={onRescan} />
-        <Button label="Log it" style={{ flex: 1 }} onPress={onLog} />
+        <Button label="Rescan" variant="soft" style={{ flex: 1 }} onPress={onRescan} disabled={sending} />
+        <Button label={sending ? 'Sending' : 'Log it'} style={{ flex: 1 }} onPress={onLog} disabled={sending} />
       </View>
       <Text style={[type.bodySmall, styles.footnote]}>Photo deleted after 24 hours.</Text>
     </Animated.View>
   );
 }
 
-function FailedSheet({ onRescan, bottomInset }: { onRescan: () => void; bottomInset: number }) {
+/** Couldn't read, held, already logged or not verified. Never says which check failed. */
+function NoticeSheet({ notice, bottomInset }: { notice: Notice; bottomInset: number }) {
   const y = useSlideUp();
   return (
     <Animated.View style={[styles.sheet, { paddingBottom: bottomInset + space.lg, transform: [{ translateY: y }] }]}>
       <View style={styles.grabber} />
-      <Text style={[type.display, { marginBottom: space.sm }]}>Couldn’t read the receipt</Text>
-      <Text style={[type.bodySmall, { marginBottom: space.xl }]}>
-        Flatten it out, get the total and time in frame, and try again.
-      </Text>
-      <Button label="Rescan" onPress={onRescan} />
+      <Text style={[type.display, { marginBottom: space.sm }]}>{notice.title}</Text>
+      <Text style={[type.bodySmall, { marginBottom: space.xl }]}>{notice.body}</Text>
+      <Button label={notice.action} onPress={notice.onPress} />
     </Animated.View>
   );
 }

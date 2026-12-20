@@ -1,13 +1,15 @@
-import { useEffect, useState } from 'react';
-import {
-  AccessibilityInfo,
-  Animated,
+import { useCallback, useEffect, useState } from 'react';
+import { AccessibilityInfo, StyleSheet, View, useWindowDimensions, type ImageSourcePropType } from 'react-native';
+import Animated, {
   Easing,
-  StyleSheet,
-  View,
-  useWindowDimensions,
-  type ImageSourcePropType,
-} from 'react-native';
+  useAnimatedReaction,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+  type EasingFunction,
+  type SharedValue,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { colors, space } from '@/theme/tokens';
 
 /*
@@ -53,24 +55,54 @@ const POP = 240;
 
 // Timing (ms). Entrance is authored; exit is quicker than entrance.
 const FILL = 520;
+const LINE_START = 120;
 const LINE_IN = 340;
 const LINE_STAGGER = 90;
 const FAN_START = 520;
 const POP_STAGGER = 65;
 const HOLD = 260;
 const EXIT = 380;
+// Reduce Motion: crossfades only.
+const FADE = 220;
+const R_POP_START = 120;
+const R_POP = 260;
 
-const arrive = Easing.bezier(0.16, 1, 0.3, 1);
-const leave = Easing.bezier(0.7, 0, 0.84, 0);
+const arrive = Easing.bezierFn(0.16, 1, 0.3, 1);
+const leave = Easing.bezierFn(0.7, 0, 0.84, 0);
+// Fixed-length pop with a small overshoot: reads as a pop, never a wobble.
+const popEase = Easing.bezierFn(0.34, 1.5, 0.64, 1);
 
+/** Eased 0..1 progress of a step that starts at `from` ms and lasts `dur` ms on the clock. */
+function seg(t: number, from: number, dur: number, ease?: EasingFunction) {
+  'worklet';
+  const x = Math.min(1, Math.max(0, (t - from) / dur));
+  return ease ? ease(x) : x;
+}
+
+function timeline(reduce: boolean) {
+  const lineEnd = LINE_START + (LOGO.length - 1) * LINE_STAGGER + LINE_IN;
+  const fanEnd = FAN_START + (FAN.length - 1) * POP_STAGGER + POP;
+  const reveal = reduce ? R_POP_START + R_POP + HOLD : Math.max(FILL, lineEnd, fanEnd) + HOLD;
+  return { reveal, end: reveal + (reduce ? FADE : EXIT) };
+}
+
+/*
+ * One clock drives everything on the UI thread. The old JS-timed delays and staggers queued up
+ * while the app was busy loading (dev reloads especially) and then fired all at once.
+ */
 export function AnimatedSplash({ onReveal, onDone }: { onReveal: () => void; onDone: () => void }) {
   const { height } = useWindowDimensions();
   const [reduce, setReduce] = useState<boolean | null>(null);
-
-  const rise = useState(() => new Animated.Value(height))[0]; // panel translateY
-  const fade = useState(() => new Animated.Value(0))[0]; // panel opacity (reduce-motion path)
-  const lines = useState(() => LOGO.map(() => new Animated.Value(0)))[0];
-  const pops = useState(() => FAN.map(() => new Animated.Value(0)))[0];
+  const clock = useSharedValue(0);
+  // Start only once every image has decoded, or the lines and food land after the entrance is over.
+  const [loads, setLoads] = useState(0);
+  const [loadWaitOver, setLoadWaitOver] = useState(false);
+  const loaded = useCallback(() => setLoads((n) => n + 1), []);
+  const ready = reduce !== null && (loadWaitOver || loads >= SPLASH_IMAGES.length);
+  useEffect(() => {
+    const cap = setTimeout(() => setLoadWaitOver(true), 1500);
+    return () => clearTimeout(cap);
+  }, []);
 
   useEffect(() => {
     AccessibilityInfo.isReduceMotionEnabled()
@@ -78,59 +110,28 @@ export function AnimatedSplash({ onReveal, onDone }: { onReveal: () => void; onD
       .catch(() => setReduce(false));
   }, []);
 
+  const { reveal, end } = timeline(!!reduce);
   useEffect(() => {
-    if (reduce === null) return;
+    if (!ready) return;
+    clock.value = withTiming(end, { duration: end, easing: Easing.linear });
+  }, [ready, end, clock]);
 
-    const pop = (v: Animated.Value) =>
-      // Fixed-length pop with a small overshoot: reads as a pop, never a wobble, and keeps the splash short.
-      Animated.timing(v, {
-        toValue: 1,
-        duration: POP,
-        easing: Easing.bezier(0.34, 1.5, 0.64, 1),
-        useNativeDriver: true,
-      });
+  // The screen underneath starts its entrance the moment the panel starts to leave.
+  useAnimatedReaction(
+    () => (!ready ? 0 : clock.value >= end ? 2 : clock.value >= reveal ? 1 : 0),
+    (stage, prev) => {
+      if (stage >= 1 && (prev ?? 0) < 1) scheduleOnRN(onReveal);
+      if (stage === 2 && (prev ?? 0) < 2) scheduleOnRN(onDone);
+    },
+    [ready, reveal, end, onReveal, onDone],
+  );
 
-    const entrance = reduce
-      ? Animated.parallel([
-          Animated.timing(fade, { toValue: 1, duration: 220, useNativeDriver: true }),
-          ...lines.map((v) => Animated.timing(v, { toValue: 1, duration: 220, useNativeDriver: true })),
-          ...pops.map((v) => Animated.timing(v, { toValue: 1, duration: 260, delay: 120, useNativeDriver: true })),
-        ])
-      : Animated.parallel([
-          Animated.timing(rise, { toValue: 0, duration: FILL, easing: arrive, useNativeDriver: true }),
-          Animated.sequence([
-            Animated.delay(120),
-            Animated.stagger(
-              LINE_STAGGER,
-              lines.map((v) =>
-                Animated.timing(v, { toValue: 1, duration: LINE_IN, easing: arrive, useNativeDriver: true }),
-              ),
-            ),
-          ]),
-          Animated.sequence([Animated.delay(FAN_START), Animated.stagger(POP_STAGGER, pops.map(pop))]),
-        ]);
-
-    const exit = reduce
-      ? Animated.timing(fade, { toValue: 0, duration: 220, useNativeDriver: true })
-      : Animated.timing(rise, { toValue: -height, duration: EXIT, easing: leave, useNativeDriver: true });
-
-    if (reduce) rise.setValue(0);
-    else fade.setValue(1);
-
-    // The screen underneath starts its entrance the moment the panel starts to leave.
-    let cancelled = false;
-    const run = Animated.sequence([entrance, Animated.delay(HOLD)]);
-    run.start(({ finished }) => {
-      if (!finished || cancelled) return;
-      onReveal();
-      exit.start(({ finished: done }) => done && !cancelled && onDone());
-    });
-    return () => {
-      cancelled = true;
-      run.stop();
-      exit.stop();
-    };
-  }, [reduce, height, rise, fade, lines, pops, onReveal, onDone]);
+  const panel = useAnimatedStyle(() => {
+    const t = clock.value;
+    if (reduce) return { opacity: seg(t, 0, FADE) - seg(t, reveal, FADE), transform: [{ translateY: 0 }] };
+    const up = t < reveal ? (1 - seg(t, 0, FILL, arrive)) * height : -seg(t, reveal, EXIT, leave) * height;
+    return { opacity: 1, transform: [{ translateY: up }] };
+  });
 
   // Same yellow as the native splash, so launch flows straight into the animation.
   if (reduce === null) return <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.highlight }]} />;
@@ -143,59 +144,65 @@ export function AnimatedSplash({ onReveal, onDone }: { onReveal: () => void; onD
   const pivotY = ITEM / 2 + RADIUS;
 
   return (
-    <Animated.View
-      pointerEvents="none"
-      accessibilityLabel="Fast Food League"
-      style={[StyleSheet.absoluteFill, styles.panel, { opacity: fade, transform: [{ translateY: rise }] }]}
-    >
+    <>
+    <Animated.View pointerEvents="none" accessibilityLabel="Fast Food League" style={[StyleSheet.absoluteFill, styles.panel, panel]}>
       <View style={{ width: fanW, height: fanH }}>
         {FAN.map((src, i) => {
           const deg = -SPREAD / 2 + i * step;
           const rad = (deg * Math.PI) / 180;
-          const v = pops[i];
           return (
-            <Animated.Image
+            <FanItem
               key={i}
-              source={src}
-              resizeMode="contain"
-              style={[
-                styles.item,
-                {
-                  left: pivotX + RADIUS * Math.sin(rad) - ITEM / 2,
-                  top: pivotY - RADIUS * Math.cos(rad) - ITEM / 2,
-                  opacity: v.interpolate({ inputRange: [0, 0.25, 1], outputRange: [0, 1, 1] }),
-                  transform: [
-                    { rotate: `${deg * 0.6}deg` },
-                    { scale: reduce ? 1 : v.interpolate({ inputRange: [0, 1], outputRange: [0.2, 1] }) },
-                  ],
-                },
-              ]}
+              src={src}
+              clock={clock}
+              start={reduce ? R_POP_START : FAN_START + i * POP_STAGGER}
+              reduce={reduce}
+              deg={deg}
+              left={pivotX + RADIUS * Math.sin(rad) - ITEM / 2}
+              top={pivotY - RADIUS * Math.cos(rad) - ITEM / 2}
+              onLoad={loaded}
             />
           );
         })}
       </View>
-
       <View style={{ width: LOGO_W, height: LOGO_H }}>
-        {LOGO.map((src, i) => {
-          const v = lines[i];
-          // FAST streaks in sideways; FOOD and LEAGUE settle up into place under it.
-          const move = reduce
-            ? []
-            : i === 0
-              ? [{ translateX: v.interpolate({ inputRange: [0, 1], outputRange: [-64, 0] }) }]
-              : [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [20, 0] }) }];
-          return (
-            <Animated.Image
-              key={i}
-              source={src}
-              resizeMode="contain"
-              style={[StyleSheet.absoluteFill, { width: LOGO_W, height: LOGO_H, opacity: v, transform: move }]}
-            />
-          );
-        })}
+        {LOGO.map((src, i) => (
+          <LogoLine key={i} src={src} clock={clock} index={i} reduce={reduce} onLoad={loaded} />
+        ))}
       </View>
     </Animated.View>
+    {/* Covers the screen while the images load; the panel sits below the screen until the clock starts. */}
+    {ready ? null : <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.highlight, zIndex: 101 }]} />}
+    </>
   );
+}
+
+function FanItem({ src, clock, start, reduce, deg, left, top, onLoad }: {
+  src: ImageSourcePropType; clock: SharedValue<number>; start: number; reduce: boolean; deg: number; left: number; top: number; onLoad: () => void;
+}) {
+  const style = useAnimatedStyle(() => {
+    const v = reduce ? seg(clock.value, start, R_POP) : seg(clock.value, start, POP, popEase);
+    return {
+      opacity: reduce ? v : Math.min(1, v * 4),
+      transform: [{ rotate: `${deg * 0.6}deg` }, { scale: reduce ? 1 : 0.2 + 0.8 * v }],
+    };
+  });
+  return <Animated.Image source={src} resizeMode="contain" onLoad={onLoad} style={[styles.item, { left, top }, style]} />;
+}
+
+function LogoLine({ src, clock, index, reduce, onLoad }: {
+  src: ImageSourcePropType; clock: SharedValue<number>; index: number; reduce: boolean; onLoad: () => void;
+}) {
+  const style = useAnimatedStyle(() => {
+    if (reduce) return { opacity: seg(clock.value, 0, FADE), transform: [{ translateX: 0 }, { translateY: 0 }] };
+    const v = seg(clock.value, LINE_START + index * LINE_STAGGER, LINE_IN, arrive);
+    // FAST streaks in sideways; FOOD and LEAGUE settle up into place under it.
+    return {
+      opacity: v,
+      transform: [{ translateX: index === 0 ? -64 * (1 - v) : 0 }, { translateY: index === 0 ? 0 : 20 * (1 - v) }],
+    };
+  });
+  return <Animated.Image source={src} resizeMode="contain" onLoad={onLoad} style={[StyleSheet.absoluteFill, { width: LOGO_W, height: LOGO_H }, style]} />;
 }
 
 const styles = StyleSheet.create({

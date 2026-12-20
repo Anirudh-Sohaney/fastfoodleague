@@ -14,7 +14,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { STREAK_FIRE, STREAK_SHOW } from '@/data/rules';
-import type { AvatarTone } from '@/data/types';
+import type { AvatarTone, Photo } from '@/data/types';
 import { colors, fonts } from '@/theme/tokens';
 import { Avatar } from './ui';
 
@@ -62,14 +62,16 @@ export function StreakAvatar({
   size,
   streak,
   animate = false,
+  photo,
 }: {
   name: string;
   tone: AvatarTone;
   size: number;
   streak: number;
   animate?: boolean;
+  photo?: Photo | null;
 }) {
-  if (streak < STREAK_FIRE) return <Avatar name={name} tone={tone} size={size} />;
+  if (streak < STREAK_FIRE) return <Avatar name={name} tone={tone} size={size} photo={photo} />;
   const ring = Math.max(3, Math.round(size * 0.07));
   const outer = size + ring * 2;
   return (
@@ -77,7 +79,7 @@ export function StreakAvatar({
       {animate ? <Glow size={outer} /> : null}
       <View style={[styles.ringClip, { width: outer, height: outer, borderRadius: outer / 2 }]}>
         {animate ? <SpinningFlames size={outer} /> : <Flames size={outer} />}
-        <Avatar name={name} tone={tone} size={size} />
+        <Avatar name={name} tone={tone} size={size} photo={photo} />
       </View>
     </View>
   );
