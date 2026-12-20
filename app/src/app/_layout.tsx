@@ -9,7 +9,7 @@ import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Image, Text, View } from 'react-native';
+import { ActivityIndicator, Image, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AnimatedSplash, SPLASH_IMAGES } from '@/components/AnimatedSplash';
 import { SplashRevealContext } from '@/components/SplashReveal';
@@ -40,8 +40,16 @@ function ReminderSync() {
  * work stall the JS-timed letter stagger, so letters pop in late or all at once.
  */
 function SplashLayer({ onReveal, onDone }: { onReveal: () => void; onDone: () => void }) {
-  const { auth } = useGameplayStore();
+  const { auth, session, backend } = useGameplayStore();
   const [start, setStart] = useState(false);
+  // Wait for the first data too: The Block mounting mid-splash froze slower phones long enough
+  // for the splash to skip ahead. Capped so slow Wi-Fi never holds the launch.
+  const [dataWaitOver, setDataWaitOver] = useState(false);
+  useEffect(() => {
+    const cap = setTimeout(() => setDataWaitOver(true), 4000);
+    return () => clearTimeout(cap);
+  }, []);
+  const dataReady = dataWaitOver || !session.signedIn || !backend?.loading;
   const [imagesReady, setImagesReady] = useState(false);
   useEffect(() => {
     let done = false;
@@ -62,7 +70,7 @@ function SplashLayer({ onReveal, onDone }: { onReveal: () => void; onDone: () =>
   }, []);
 
   useEffect(() => {
-    if (!auth.ready || !imagesReady) return;
+    if (!auth.ready || !imagesReady || !dataReady) return;
     let second = 0;
     const first = requestAnimationFrame(() => {
       second = requestAnimationFrame(() => {
@@ -74,8 +82,10 @@ function SplashLayer({ onReveal, onDone }: { onReveal: () => void; onDone: () =>
       cancelAnimationFrame(first);
       cancelAnimationFrame(second);
     };
-  }, [auth.ready, imagesReady]);
-  return start ? <AnimatedSplash onReveal={onReveal} onDone={onDone} /> : null;
+  }, [auth.ready, imagesReady, dataReady]);
+  // Until it starts, a plain cover in the splash color: dev reloads have no native splash, so
+  // without it the loading spinner and The Block flash first.
+  return start ? <AnimatedSplash onReveal={onReveal} onDone={onDone} /> : <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.highlight, zIndex: 100 }]} />;
 }
 
 function RootStack() {
