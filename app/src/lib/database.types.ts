@@ -562,6 +562,7 @@ export type Database = {
         };
         Returns: Json;
       };
+      capture_token: { Args: Record<PropertyKey, never>; Returns: Json };
       create_rivalry: {
         Args: { length_days: number; opponent: string };
         Returns: string;
@@ -671,6 +672,7 @@ export type Database = {
           username: string;
         }[];
       };
+      receipt_multiplier: { Args: Record<PropertyKey, never>; Returns: number };
       remove_friend: { Args: { other: string }; Returns: undefined };
       respond_friend_request: {
         Args: { accept: boolean; requester: string };

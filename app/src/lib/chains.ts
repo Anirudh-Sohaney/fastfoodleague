@@ -78,3 +78,8 @@ export function chainKey(name: string) {
 export function chainName(name: string) {
   return lookup(name).display ?? name.trim().replace(/\s+/g, ' ');
 }
+
+/** The official name when `name` is a supported chain, else null. */
+export function knownChain(name: string): string | null {
+  return lookup(name).display;
+}

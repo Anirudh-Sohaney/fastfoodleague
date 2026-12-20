@@ -16,6 +16,7 @@
   "dependencies": {
     "@expo-google-fonts/courier-prime": "^0.4.1",
     "@expo-google-fonts/jetbrains-mono": "^0.4.1",
+    "@infinitered/react-native-mlkit-text-recognition": "^5.0.1",
     "@react-native-masked-view/masked-view": "0.3.2",
     "@supabase/supabase-js": "^2.120.1",
     "expo": "~58.1.4",

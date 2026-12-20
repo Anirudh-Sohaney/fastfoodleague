@@ -2,6 +2,7 @@ import { FunctionsHttpError } from '@supabase/supabase-js';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { supabase } from '@/lib/supabase';
+import { uuid } from '@/lib/uuid';
 
 export type PhotoSource = 'library' | 'camera';
 export type Picked = { uri: string; width: number; height: number };
@@ -36,13 +37,6 @@ async function prepare(photo: Picked) {
   const saved = await image.saveAsync({ format: SaveFormat.JPEG, compress: 0.8, base64: true });
   return Uint8Array.from(atob(saved.base64!), (c) => c.charCodeAt(0));
 }
-
-// Hermes has no crypto.randomUUID; the name only has to be unique within the user's folder.
-const uuid = () =>
-  'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-    const r = (Math.random() * 16) | 0;
-    return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
-  });
 
 async function messageFor(error: unknown): Promise<string> {
   if (!(error instanceof FunctionsHttpError)) return NETWORK;
