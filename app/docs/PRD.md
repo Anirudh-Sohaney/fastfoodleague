@@ -391,48 +391,32 @@ These are launch blockers: the App Store and Google Play reject social apps with
 
 ## Remaining work
 
-Status as of December 20, 2026. Update this list as items finish; the Build order below keeps the acceptance checks.
+Status as of December 20, 2026. Only unfinished work is listed here; remove items as they finish. The Build order below keeps the acceptance checks.
 
-**Done so far:** app screens and design, Supabase schema with RLS and the friends, leaderboard and rivalry functions (including one rivalry at a time and forfeit), email-code sign-in with the birth-year gate and server username filter, Resend email from `mail.fastfoodleague.live`, account deletion, report and block, daily reminder, privacy policy and terms on fastfoodleague.live. The Block frontend (map, scenery, day/night, gestures and animations, one building per chain) and its Supabase backend are connected, along with friends, boards, profiles, badges/title selection, rivalries and the social inbox. Sample data remains only for dev “Skip login”. Receipt scanning phase 1 is built (see item 5).
-
-**Next, in order:**
-
-1. **EAS development build — set up, waiting on Apple.** Done: `expo-dev-client`, `eas.json` (profiles `development` for devices, `development-simulator`, `preview`, `production`), the project linked to `@f1res-team/fast-food-league`, public Supabase settings stored as EAS environment variables for cloud builds, Expo packages on the patch versions `expo-doctor` expects, and an iOS simulator development build that installs and reaches the dev server. Remaining:
-   - Enroll in the Apple Developer Program (paid; needed to install on a real iPhone, and later for TestFlight and the App Store).
-   - Register the iPhone with `eas device:create`, then build the `development` profile and install it in place of Expo Go.
-   - Real-device check of the Supabase-connected app with two accounts (friends, rivalries, blocks).
-   - Then add Sign in with Apple and Google (needs the device build plus keys in the Supabase dashboard).
-   - Every new native package (ML Kit, Apple/Google sign-in, push) needs a new development build before it works.
-2. **Connect Supabase to the app — implemented.** Real accounts use Supabase for friends/search/requests, reports and blocks, The Block/feed, both leaderboard periods and boards with a pinned own row, profile statistics, badge display/title selection, and rivalry creation/responding/canceling/forfeiting/locks/dev wait skip. Both new migrations are applied to project `lenqylmflwujsmzgdcid`; its one existing auth user with a profile is registered in `private.test_accounts`. No auth users were created or deleted. Local PG17 scenarios, TypeScript, lint, tests and a web export pass; real iPhone/Android and signed-in browser acceptance are still pending.
-   - **The Block backend — implemented:** `block_feed()` assembles self/friend activity from the last 7 days, checks blocks against both result participants, returns non-friend rivals only as public cards, and never returns spend/store numbers/photos or deletes history. The self-only `discovered_shops` table persists canonical chain names in order across devices and membership changes. Real accounts no longer read or write `ffl.block.*`; only the demo keeps a device-local neighborhood.
-   - **In-app notifications — implemented for social events and badges:** self-only table, server event triggers, seven-day listing/read RPCs and bell count. Own-log notifications are created already read by `record_receipt` (receipt pipeline, item 5). Reported-receipt holds are not built yet.
-   - **Realtime — implemented:** new feed/notification rows trigger RPC refreshes, with friendship and rivalry invalidation too; raw rows never supply UI content. Server-side chain normalization and parity tests keep shops consistent.
-   - **Demo — retained:** dev “Skip login” keeps all sample gameplay and demo receipt logging. Real accounts scan real receipts and never award points locally.
-3. **Badge rules — done.** The server awards all six badges (see Badges) through triggers on visits, friendships and scoring, applied to the hosted project and covered by local Postgres scenarios. They start firing once receipt scanning writes counted visits.
-4. **Profile photos — built, waiting on a moderation service.** The app side (Settings → Profile photo, friends-only display), the storage buckets and policies, `friend_avatars()` and the `set-avatar` Edge Function are done, and the migration is live. Not yet working for real accounts because no moderation service is connected, and `set-avatar` refuses every photo until one is (fails closed). Remaining:
-   - Decided December 20, 2026: AWS Rekognition moderates profile photos. Set up the AWS account, add its keys as Edge Function secrets, and connect Rekognition in `set-avatar`.
-   - Add the service's keys as Edge Function secrets, then deploy `set-avatar` and the updated `delete-account` (both still undeployed), and test a real upload end to end.
-   - Show friends' photos on the Rivals tab too (skipped while its redesign was uncommitted).
-   - Needs a new development build (expo-image-picker, expo-image, expo-image-manipulator are native); the simulator build was started December 20, 2026.
-5. **Receipt scanning pipeline — phase 1 live on the server; needs a new development build.** Decided: the phone reads the receipt with ML Kit now; the server reads the photo itself (check 5) before public launch. Built:
-   - App: ML Kit (`@infinitered/react-native-mlkit-text-recognition`), the shared parser `src/lib/receipt/parse.ts` with per-chain tweaks in `chainRules.ts`, the capture token when the camera opens, the confirm sheet with the server's Power Day multiplier, 1000 px JPEG upload, and the counted / under review / already logged / couldn't verify answers (`src/lib/receipt/scan.ts`, `src/app/log.tsx`).
-   - Server: migration `20261220060000_receipts.sql` (capture tokens, receipt fingerprints, attempts, strikes, `record_receipt`, `review_visit`, the receipts bucket) and the `submit-receipt` Edge Function with checks 1, 3, 4, 6, 7, 8, 11, 12 and 13 (`20261220070000_receipt_checks.sql`), points with the $30 cap and Power Day, holds, strikes, the feed post and the already-read own-log notification. `profiles.total_points` and `streak_days` are now kept up to date by a trigger on visits, and an hourly pg_cron job ends lapsed streaks. Covered by `tests/receipt-scenarios.sql` and `tests/receipt-parse.test.mjs`.
-   - Photo cleanup: the project has no pg_net for an hourly HTTP job, so each `submit-receipt` call deletes a batch of expired photos (24 hours, 7 days for held visits) through the Storage API and clears `photo_path`. Move this to a scheduled function if traffic is too low to keep up.
-   - Check 7 decodes the JPEG in the function (`jpeg-js`, about 50 ms CPU for a 1000×1400 photo) and hashes it with `_shared/phash.ts`. Check 12 reads the receipt text the phone sends, with rules in `_shared/receiptFormat.ts`; they only check the chain name, a total line and the number shapes for now. Tighten each chain's entry from real receipts. Check 13 is a trigger on `reports`: a friend's "Fake receipt" report holds a counted visit from the last 7 days (at most 5 holds per reporter a day).
-   - Live-tested December 20, 2026 against the hosted project with a throwaway account (created and deleted through `delete-account`, which now also removes receipt photos): counted, reused token, no token, already logged, line math, photo before token, 48-hour window, format, edited re-photo, notification, photo cleanup.
-   - Remaining: a new development build (ML Kit is native), and real-receipt testing on the device.
-   - Fine for the friends beta: ML Kit on the phone reads the text, and the server's math and format checks plus friend reports catch cheating. The gap: the server trusts the text the phone sends, so someone who skips the app can send a real photo with made-up text that adds up.
-   - Before public launch, in this order (tampering rejects then count as strikes):
-     1. **Device attestation (check 2):** Apple App Attest and Google Play Integrity, both free. The server rejects anything not sent by the real app, which blocks typed fake text and uploaded AI images in one step.
-     2. **Server read (check 5, the `serverRead` slot):** AWS Textract AnalyzeExpense (store, date, items, total), using the same AWS account as Rekognition. Reject when it disagrees with what the phone sent. It reads text only; it can't tell a real photo from an AI-made one.
-     3. **Recapture detection (check 9):** catches a photo of a screen (for example an AI receipt shown on another phone): moiré, pixel grid, glare, no paper texture. Attestation and the server read both miss this.
-     4. **Location check (optional, needs a product decision):** when the camera opens, confirm the phone is near a real restaurant of that chain. Cheap and strong, but it asks for location permission, which the app avoids today (see Safety). Never store or show the location.
-     5. **AI-image detection (check 10):** only if cheating still gets through; attestation and recapture cover most of it.
+1. **Development build on a real iPhone — waiting on Apple.** EAS is set up and a simulator build works.
+   - Finish Apple Developer Program enrollment (paid; also needed for TestFlight and the App Store).
+   - Register the iPhone with `eas device:create`, build the `development` profile and install it in place of Expo Go. This build includes every native package added so far (ML Kit, image picker, image manipulator).
+   - Check the Supabase-connected app on the device with two real accounts: friends, rivalries, The Block.
+   - Add Sign in with Apple and Google (needs the device build plus keys in the Supabase dashboard), then show their buttons again on Welcome; they are hidden for real accounts until then.
+2. **Receipt scanning — test on the device.** The app and server are built and live (checks 1, 3, 4, 6, 7, 8, 11, 12, 13). Remaining:
+   - Scan real receipts on the phone once the device build is installed.
+   - Tighten each chain's format rules in `_shared/receiptFormat.ts` from those real receipts.
+   - If traffic is too low for `submit-receipt` to keep up with photo cleanup, move it to a scheduled function.
+3. **Profile photos — waiting on AWS.** The app, storage and `set-avatar` (already written for AWS Rekognition) are built. Decided December 20, 2026: Rekognition moderates photos.
+   - Create the AWS account and an IAM user with only `rekognition:DetectModerationLabels`; add its keys and `AWS_REGION` as Edge Function secrets.
+   - Deploy `set-avatar` and test a real upload end to end on the device.
+   - Show friends' photos on the Rivals tab.
 
 **Before launch:**
 
-6. **Push notifications** for friend logs and rivalries (push tokens, sending from the server, saving the Settings toggles).
-7. **Launch prep.** Sentry, update the outdated Expo packages `expo-doctor` reports, then the TestFlight build, store listings, age rating and screenshots.
+4. **Receipt anti-cheat, phase 2.** Phase 1 (ML Kit on the phone, the server's math and format checks, friend reports) is fine for the friends beta. The gap: the server trusts the text the phone sends, so someone who skips the app can send a real photo with made-up text that adds up. In this order (tampering rejects then count as strikes):
+   1. **Device attestation (check 2):** Apple App Attest and Google Play Integrity, both free. The server rejects anything not sent by the real app, which blocks typed fake text and uploaded AI images in one step.
+   2. **Server read (check 5, the `serverRead` slot):** AWS Textract AnalyzeExpense (store, date, items, total), using the same AWS account as Rekognition. Reject when it disagrees with what the phone sent. It reads text only; it can't tell a real photo from an AI-made one.
+   3. **Recapture detection (check 9):** catches a photo of a screen (for example an AI receipt shown on another phone): moiré, pixel grid, glare, no paper texture. Attestation and the server read both miss this.
+   4. **Location check (optional, needs a product decision):** when the camera opens, confirm the phone is near a real restaurant of that chain. Cheap and strong, but it asks for location permission, which the app avoids today (see Safety). Never store or show the location.
+   5. **AI-image detection (check 10):** only if cheating still gets through; attestation and recapture cover most of it.
+5. **Push notifications** for friend logs and rivalries (push tokens, sending from the server, saving the Settings toggles).
+6. **Launch prep.** Sentry, update the outdated Expo packages `expo-doctor` reports, then the TestFlight build, store listings, age rating, screenshots and a fixed-code review account for Apple.
 
 ## Launch roadmap
 
