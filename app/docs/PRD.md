@@ -206,6 +206,22 @@ Two boards. Friends is where people know each other; Everyone is there so nobody
 - From 7 days: a fire ring around the avatar (fire gradient). On profiles and the public card it slowly spins with a soft pulsing glow; in lists it stays still so long boards stay smooth. Loops pause off screen; Reduce Motion shows the still ring.
 - Streaks don't change points. Thresholds live in one config value each so they're easy to tune.
 
+### Badges
+
+Five badges, awarded only by the server from counted visits (held and removed visits never count). Earning one posts "earned <badge>" to friends' feeds and notifies the owner. Any earned badge can be picked as the title shown under the name. Locked badges show progress on the You tab.
+
+| Badge | How to earn it | Keeps it? |
+| --- | --- | --- |
+| Big Spender | One order of $30 or more (the real total, not the capped points) | Permanent |
+| Baja Blast Addict | 5 Taco Bell runs within any 7 days | Permanent |
+| Loyal Soldier | 10 runs at one chain | Permanent |
+| The Tourist | Runs at 10 different chains | Permanent |
+| Drive-Thru Demon | #1 on your own friends board (all-time points, ties to whoever got there first), with at least one friend on it and more than 0 points | Moves: when someone passes you, yours expires and that title clears; taking #1 back earns it again with a new post |
+
+- Chains are matched by identity (`src/lib/chains.ts` and the matching SQL), so "McDonalds" and "McDonald's" are one chain for Loyal Soldier and The Tourist.
+- Each player is judged on their own friends board, so two people in different friend groups can both hold Drive-Thru Demon.
+- Checks run when a visit is counted, held, released or removed, when friends are added, removed or blocked, and when scoring is turned off or on (`supabase/migrations/20261220020000_badge_awards.sql`). Permanent badges stay even if the visit that earned them is later removed.
+
 ### The feed
 
 - The Block grows in discovery order. Each new shop takes a randomized lot beside an existing one. The first discovery seeds the layout so shops stay put across visits. Repeat visits use the same lot. The device remembers only the ordered restaurant names for that account, with no coordinates or visitor details.
@@ -379,7 +395,7 @@ Status as of December 20, 2026. Update this list as items finish; the Build orde
    - **In-app notifications — implemented for social events and badges:** self-only table, server event triggers, seven-day listing/read RPCs and bell count. Own counted-log notifications remain a documented `TODO(receipt-pipeline)` hook: receipt submission will create them already read with the owner's chain, total and points. Receipt scanning/submission, receipt-related badge awarding and reported-receipt holds are not part of this connection work.
    - **Realtime — implemented:** new feed/notification rows trigger RPC refreshes, with friendship and rivalry invalidation too; raw rows never supply UI content. Server-side chain normalization and parity tests keep shops consistent.
    - **Demo — retained:** dev “Skip login” keeps all sample gameplay and demo receipt logging. Real accounts show a receipt-scanning placeholder and cannot quote or log sample receipts or award points locally.
-3. **Badge rules — award logic remains.** Server-returned badge progress, earned badge display, title selection and clearing are connected. Automatic awarding, including receipt-dependent badges and transferring Drive-Thru Demon, is deferred.
+3. **Badge rules — done.** The server awards all five badges (see Badges) through triggers on visits, friendships and scoring, applied to the hosted project and covered by local Postgres scenarios. They start firing once receipt scanning writes counted visits.
 4. **Receipt scanning pipeline.** ML Kit on the phone, chain parsers, image compression and upload, and `submit-receipt` with every Fake receipt defense check and points, including Power Day multipliers. Includes the hourly photo cleanup job. Decide first whether the phone runs ML Kit or only the server reads the receipt.
 
 **Before launch:**
