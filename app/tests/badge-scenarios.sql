@@ -60,29 +60,47 @@ select pg_temp.ok(not pg_temp.has(4, 'the-tourist'), '9 distinct chains');
 select pg_temp.visit(4, 'Pizza Hut', 600);
 select pg_temp.ok(pg_temp.has(4, 'the-tourist'), '10 distinct chains');
 
--- Drive-Thru Demon. Points so far: 1 has 89, 2 has 30, 3 has 80, 4 has 60. Nobody has friends yet.
-select pg_temp.ok(not exists (select 1 from public.user_badges where badge_id = 'drive-thru-demon'), 'no demon without friends');
-insert into public.friendships (requester_id, addressee_id, status) values (pg_temp.uid(1), pg_temp.uid(2), 'accepted');
-select pg_temp.ok(pg_temp.has(1, 'drive-thru-demon') and not pg_temp.has(2, 'drive-thru-demon'), '1 tops a board of 1 and 2');
-insert into public.friendships (requester_id, addressee_id, status) values (pg_temp.uid(2), pg_temp.uid(3), 'accepted');
-select pg_temp.ok(pg_temp.has(3, 'drive-thru-demon') and not pg_temp.has(2, 'drive-thru-demon'), 'each player is judged on their own board');
-update public.profiles set title_badge_id = 'drive-thru-demon' where id = pg_temp.uid(1);
--- 2 logs 90 points and passes everyone on both boards.
-select pg_temp.visit(2, 'Sonic', 3000) from generate_series(1, 3);
-select pg_temp.ok(pg_temp.has(2, 'drive-thru-demon'), 'passing takes the demon');
-select pg_temp.ok(not pg_temp.has(1, 'drive-thru-demon') and not pg_temp.has(3, 'drive-thru-demon'), 'the passed players lose it');
-select pg_temp.ok((select title_badge_id is null from public.profiles where id = pg_temp.uid(1)), 'losing the demon clears that title');
--- 1 retakes it: the old row comes back with a new feed post and notification.
-select pg_temp.visit(1, 'Sonic', 3000) from generate_series(1, 2);
-select pg_temp.ok(pg_temp.has(1, 'drive-thru-demon'), '1 retakes the demon on their board');
-select pg_temp.ok((select count(*) = 2 from public.feed_posts where user_id = pg_temp.uid(1) and badge_id = 'drive-thru-demon'), 'retaking posts again');
--- Unfriending leaves 1 alone on their board.
-delete from public.friendships where least(requester_id, addressee_id) = pg_temp.uid(1);
-select pg_temp.ok(not pg_temp.has(1, 'drive-thru-demon'), 'no board, no demon');
--- Scoring off (3 strikes) takes a player off every board.
-update public.profile_private set scoring_enabled = false where id = pg_temp.uid(2);
-select pg_temp.ok(not pg_temp.has(2, 'drive-thru-demon'), 'scoring off loses the demon');
-select pg_temp.ok(not pg_temp.has(3, 'drive-thru-demon'), 'and leaves 3 alone on their board');
+-- Drive-Thru Demon (this week's points). Fresh players 5-7, every visit today.
+insert into auth.users (id) select pg_temp.uid(n) from generate_series(5, 7) n;
+insert into public.profiles (id, username, first_name) select pg_temp.uid(n), 'badge' || n, 'B' || n from generate_series(5, 7) n;
+insert into public.profile_private (id) select pg_temp.uid(n) from generate_series(5, 7) n;
+select pg_temp.visit(5, 'Sonic', 4000);  -- 30 points
+select pg_temp.visit(6, 'Sonic', 1000);  -- 10
+select pg_temp.visit(7, 'Sonic', 2000);  -- 20
+select pg_temp.ok(not pg_temp.has(5, 'drive-thru-demon'), 'no demon without friends');
+insert into public.friendships (requester_id, addressee_id, status) values (pg_temp.uid(5), pg_temp.uid(6), 'accepted');
+select pg_temp.ok(pg_temp.has(5, 'drive-thru-demon') and not pg_temp.has(6, 'drive-thru-demon'), '5 tops a board of 5 and 6');
+insert into public.friendships (requester_id, addressee_id, status) values (pg_temp.uid(6), pg_temp.uid(7), 'accepted');
+select pg_temp.ok(pg_temp.has(7, 'drive-thru-demon') and not pg_temp.has(6, 'drive-thru-demon'), 'each player is judged on their own board');
+update public.profiles set title_badge_id = 'drive-thru-demon' where id = pg_temp.uid(5);
+select pg_temp.visit(6, 'Sonic', 3000) from generate_series(1, 2);  -- 6 reaches 70
+select pg_temp.ok(pg_temp.has(6, 'drive-thru-demon'), 'passing takes the demon');
+select pg_temp.ok(not pg_temp.has(5, 'drive-thru-demon') and not pg_temp.has(7, 'drive-thru-demon'), 'the passed players lose it');
+select pg_temp.ok((select title_badge_id is null from public.profiles where id = pg_temp.uid(5)), 'losing the demon clears that title');
+select pg_temp.visit(5, 'Sonic', 3000) from generate_series(1, 2);  -- 5 reaches 90
+select pg_temp.ok(pg_temp.has(5, 'drive-thru-demon'), '5 retakes the demon on their board');
+select pg_temp.ok((select count(*) = 2 from public.feed_posts where user_id = pg_temp.uid(5) and badge_id = 'drive-thru-demon'), 'retaking posts again');
+-- Last week's points don't count: move 5's visits before Monday and the week rolls over.
+update public.visits set created_at = private.period_start('week', now()) - interval '1 hour' where user_id = pg_temp.uid(5);
+select private.refresh_weekly_badges();
+select pg_temp.ok(not pg_temp.has(5, 'drive-thru-demon'), 'a new week takes the demon back');
+select pg_temp.ok(pg_temp.has(6, 'drive-thru-demon'), 'and this week''s #1 holds it');
+-- Unfriending leaves 5 alone; scoring off takes 6 off every board.
+delete from public.friendships where least(requester_id, addressee_id) = pg_temp.uid(5);
+update public.profile_private set scoring_enabled = false where id = pg_temp.uid(6);
+select pg_temp.ok(not pg_temp.has(6, 'drive-thru-demon'), 'scoring off loses the demon');
+select pg_temp.ok(not pg_temp.has(7, 'drive-thru-demon'), 'and leaves 7 alone on their board');
+
+-- Heavyweight Champ: all-time #1 on Everyone, one holder. All-time points now:
+-- 1: 89, 2: 30, 3: 80, 4: 60, 5: 90, 6: 70 (scoring off), 7: 20.
+select pg_temp.ok(pg_temp.has(5, 'heavyweight-champ'), 'all-time #1 is champ (last week''s points count)');
+select pg_temp.ok((select count(*) = 1 from public.user_badges where badge_id = 'heavyweight-champ' and expires_at is null), 'one champ');
+update public.profile_private set show_on_everyone = false where id = pg_temp.uid(5);
+select pg_temp.ok(pg_temp.has(1, 'heavyweight-champ') and not pg_temp.has(5, 'heavyweight-champ'), 'hiding from Everyone hands it to the next player');
+select pg_temp.visit(3, 'Sonic', 3000);  -- 3 reaches 110
+select pg_temp.ok(pg_temp.has(3, 'heavyweight-champ') and not pg_temp.has(1, 'heavyweight-champ'), 'passing takes the champ');
+delete from public.profiles where id = pg_temp.uid(3);
+select pg_temp.ok(pg_temp.has(1, 'heavyweight-champ'), 'a deleted champ crowns the next player');
 -- Permanent badges stay when the visit that earned them is removed.
 update public.visits set status = 'removed' where user_id = pg_temp.uid(4) and chain = 'Pizza Hut';
 select pg_temp.ok(pg_temp.has(4, 'the-tourist'), 'permanent badges stay');

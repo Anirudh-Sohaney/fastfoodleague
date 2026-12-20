@@ -281,7 +281,7 @@ export const seedBadges: Badge[] = [
   {
     id: 'drive-thru-demon',
     name: 'Drive-Thru Demon',
-    description: "Hold #1 on your friends' board",
+    description: "Hold #1 on your friends' board this week",
     earnedAt: null,
     progress: null,
   },
@@ -305,6 +305,13 @@ export const seedBadges: Badge[] = [
     description: 'Visits at 10 different chains',
     earnedAt: null,
     progress: { current: 2, total: 10, unit: 'chains' },
+  },
+  {
+    id: 'heavyweight-champ',
+    name: 'Heavyweight Champ',
+    description: '#1 on the Everyone board, all time',
+    earnedAt: null,
+    progress: null,
   },
 ];
 
@@ -350,7 +357,7 @@ const HANDLE_A = ['nugget', 'taco', 'fry', 'baja', 'shake', 'combo', 'drivethru'
   'frosty', 'spicy', 'sauce', 'cheesy', 'biscuit', 'tender', 'supreme', 'melt', 'nacho', 'mcflurry'];
 const HANDLE_B = ['king', 'queen', 'goblin', 'demon', 'fiend', 'boss', 'gremlin', 'enjoyer', 'hunter', 'bandit',
   'wizard', 'addict', 'legend', 'gang', 'kid', 'lord', 'hoarder', 'menace'];
-const TITLES = ['Drive-Thru Demon', 'Big Spender', 'Baja Blast Addict', 'Loyal Soldier', 'The Tourist'];
+const TITLES = ['Drive-Thru Demon', 'Big Spender', 'Baja Blast Addict', 'Loyal Soldier', 'The Tourist', 'Heavyweight Champ'];
 const TONES: Profile['avatarTone'][] = ['primary', 'win', 'highlight', 'soft', 'ink'];
 
 /**

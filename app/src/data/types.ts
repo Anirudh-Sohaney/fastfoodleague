@@ -88,7 +88,13 @@ export type Rivalry = {
   waitSkipped?: boolean;
 };
 
-export type BadgeId = 'drive-thru-demon' | 'big-spender' | 'baja-blast-addict' | 'loyal-soldier' | 'the-tourist';
+export type BadgeId =
+  | 'drive-thru-demon'
+  | 'big-spender'
+  | 'baja-blast-addict'
+  | 'loyal-soldier'
+  | 'the-tourist'
+  | 'heavyweight-champ';
 
 export type Badge = {
   id: BadgeId;

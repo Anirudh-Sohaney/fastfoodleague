@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Banknote, ChevronDown, Crown, CupSoda, Globe, Shield } from '@/components/icons';
+import { Banknote, ChevronDown, Crown, CupSoda, Globe, Shield, Trophy } from '@/components/icons';
 import { StyleSheet, Text, View } from 'react-native';
 import type { Badge, BadgeId, Profile } from '@/data/types';
 import { shortDate } from '@/lib/format';
@@ -14,6 +14,7 @@ export const badgeIcon: Record<BadgeId, Icon> = {
   'baja-blast-addict': CupSoda,
   'loyal-soldier': Shield,
   'the-tourist': Globe,
+  'heavyweight-champ': Trophy,
 };
 
 export function ProfileHeader({ profile, onTitlePress }: { profile: Profile; onTitlePress?: () => void }) {
