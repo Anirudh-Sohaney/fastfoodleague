@@ -1,6 +1,11 @@
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
 
 export type Database = {
+  // Allows to automatically instantiate createClient with right options
+  // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
+  __InternalSupabase: {
+    PostgrestVersion: "17.2";
+  };
   public: {
     Tables: {
       badges: {
@@ -24,6 +29,36 @@ export type Database = {
           sort?: number;
         };
         Relationships: [];
+      };
+      discovered_shops: {
+        Row: {
+          chain: string;
+          chain_key: string;
+          discovery_order: number;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          chain: string;
+          chain_key: string;
+          discovery_order?: never;
+          user_id: string;
+        };
+        Update: {
+          chain?: string;
+          chain_key?: string;
+          discovery_order?: never;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "discovered_shops_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       feed_posts: {
         Row: {
@@ -119,6 +154,55 @@ export type Database = {
           {
             foreignKeyName: "friendships_requester_id_fkey";
             columns: ["requester_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      notifications: {
+        Row: {
+          actor_id: string | null;
+          created_at: string;
+          id: string;
+          kind: string;
+          read_at: string | null;
+          recipient_id: string;
+          subject_id: string;
+          text: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          actor_id?: string | null;
+          created_at?: string;
+          id?: string;
+          kind: string;
+          read_at?: string | null;
+          recipient_id: string;
+          subject_id: string;
+          text: string;
+        };
+        Update: {
+          actor_id?: string | null;
+          created_at?: string;
+          id?: string;
+          kind?: string;
+          read_at?: string | null;
+          recipient_id?: string;
+          subject_id?: string;
+          text?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "notifications_actor_id_fkey";
+            columns: ["actor_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "notifications_recipient_id_fkey";
+            columns: ["recipient_id"];
             isOneToOne: false;
             referencedRelation: "profiles";
             referencedColumns: ["id"];
@@ -270,6 +354,7 @@ export type Database = {
           created_at: string;
           days: number;
           ends_at: string | null;
+          forfeited_by: string | null;
           id: string;
           opponent_id: string;
           opponent_points: number;
@@ -284,6 +369,7 @@ export type Database = {
           created_at?: string;
           days: number;
           ends_at?: string | null;
+          forfeited_by?: string | null;
           id?: string;
           opponent_id: string;
           opponent_points?: number;
@@ -297,6 +383,7 @@ export type Database = {
           created_at?: string;
           days?: number;
           ends_at?: string | null;
+          forfeited_by?: string | null;
           id?: string;
           opponent_id?: string;
           opponent_points?: number;
@@ -308,6 +395,13 @@ export type Database = {
           {
             foreignKeyName: "rivalries_challenger_id_fkey";
             columns: ["challenger_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "rivalries_forfeited_by_fkey";
+            columns: ["forfeited_by"];
             isOneToOne: false;
             referencedRelation: "profiles";
             referencedColumns: ["id"];
@@ -449,6 +543,8 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      app_snapshot: { Args: Record<PropertyKey, never>; Returns: Json };
+      block_feed: { Args: Record<PropertyKey, never>; Returns: Json };
       block_user: { Args: { other: string }; Returns: undefined };
       blocked_users: {
         Args: Record<PropertyKey, never>;
@@ -458,7 +554,21 @@ export type Database = {
           username: string;
         }[];
       };
-      create_rivalry: { Args: { length_days: number; opponent: string }; Returns: string };
+      board_view: {
+        Args: {
+          board: string;
+          period: Database["public"]["Enums"]["board_period"];
+        };
+        Returns: Json;
+      };
+      create_rivalry: {
+        Args: { length_days: number; opponent: string };
+        Returns: string;
+      };
+      dev_skip_rivalry_wait: {
+        Args: Record<PropertyKey, never>;
+        Returns: number;
+      };
       everyone_leaderboard: {
         Args: { period: Database["public"]["Enums"]["board_period"] };
         Returns: {
@@ -472,6 +582,7 @@ export type Database = {
           username: string;
         }[];
       };
+      forfeit_rivalry: { Args: { rivalry: string }; Returns: undefined };
       friend_requests: {
         Args: Record<PropertyKey, never>;
         Returns: {
@@ -516,6 +627,16 @@ export type Database = {
           username: string;
         }[];
       };
+      list_notifications: { Args: Record<PropertyKey, never>; Returns: Json };
+      mark_notifications_read: { Args: { ids: string[] }; Returns: undefined };
+      my_rivalry_lock: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          reason: string;
+          rival: string;
+          until: string;
+        }[];
+      };
       profile_stats: {
         Args: { target: string };
         Returns: {
@@ -537,8 +658,16 @@ export type Database = {
         }[];
       };
       remove_friend: { Args: { other: string }; Returns: undefined };
-      respond_friend_request: { Args: { accept: boolean; requester: string }; Returns: undefined };
-      respond_rivalry: { Args: { accept: boolean; rivalry: string }; Returns: undefined };
+      respond_friend_request: {
+        Args: { accept: boolean; requester: string };
+        Returns: undefined;
+      };
+      respond_rivalry: {
+        Args: { accept: boolean; rivalry: string };
+        Returns: undefined;
+      };
+      rival_candidates: { Args: { query?: string }; Returns: Json };
+      rivalry_records: { Args: { ids: string[] }; Returns: Json };
       search_users: {
         Args: { query: string };
         Returns: {
@@ -586,7 +715,9 @@ export type Tables<
     ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
         DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
     : never) = never,
-> = DefaultSchemaTableNameOrOptions extends { schema: keyof DatabaseWithoutInternals }
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals;
+}
   ? (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
       DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])[TableName] extends {
       Row: infer R;
@@ -610,7 +741,9 @@ export type TablesInsert<
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
     : never) = never,
-> = DefaultSchemaTableNameOrOptions extends { schema: keyof DatabaseWithoutInternals }
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals;
+}
   ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
       Insert: infer I;
     }
@@ -633,7 +766,9 @@ export type TablesUpdate<
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
     : never) = never,
-> = DefaultSchemaTableNameOrOptions extends { schema: keyof DatabaseWithoutInternals }
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals;
+}
   ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
       Update: infer U;
     }
@@ -656,7 +791,9 @@ export type Enums<
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
     : never) = never,
-> = DefaultSchemaEnumNameOrOptions extends { schema: keyof DatabaseWithoutInternals }
+> = DefaultSchemaEnumNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals;
+}
   ? DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"][EnumName]
   : DefaultSchemaEnumNameOrOptions extends keyof DefaultSchema["Enums"]
     ? DefaultSchema["Enums"][DefaultSchemaEnumNameOrOptions]
@@ -671,7 +808,9 @@ export type CompositeTypes<
   }
     ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
     : never) = never,
-> = PublicCompositeTypeNameOrOptions extends { schema: keyof DatabaseWithoutInternals }
+> = PublicCompositeTypeNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals;
+}
   ? DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"][CompositeTypeName]
   : PublicCompositeTypeNameOrOptions extends keyof DefaultSchema["CompositeTypes"]
     ? DefaultSchema["CompositeTypes"][PublicCompositeTypeNameOrOptions]
