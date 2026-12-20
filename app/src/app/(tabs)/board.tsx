@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { Crown, Flame, Search, Trophy, UserPlus } from '@/components/icons';
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react';
 import { LayoutAnimation, StyleSheet, Text, View } from 'react-native';
 import { HallOfShameHeader } from '@/components/HallOfShameHeader';
 import { ReportBlockSheet } from '@/components/ReportBlockSheet';
@@ -64,7 +64,8 @@ export default function Board() {
   // New users with no friends yet start on Everyone, so nobody opens an empty board.
   const [which, setWhich] = useState<Which>(store.friends.length ? 'friends' : 'everyone');
   const [period, setPeriod] = useState<Period>('all');
-  const [card, setCard] = useState<PublicCard | null>(null);
+  // The card sheet owns its state, so opening it doesn't re-render the whole board.
+  const cardSheet = useRef<CardSheetHandle>(null);
   const [reportId, setReportId] = useState<string | null>(null);
 
   // The mock only renders the viewer's view, and the viewer always sees their own rank,
@@ -190,7 +191,7 @@ export default function Board() {
     if (r.isMe) return router.navigate('/you');
     if (friendIds.has(r.id)) return router.push({ pathname: '/friend/[id]', params: { id: r.id } });
     const c = everyone?.top.find((x) => x.id === r.id);
-    if (c) setCard(c);
+    if (c) cardSheet.current?.open(c);
   };
   const longPress = (r: RowData) => (r.isMe || friendIds.has(r.id) ? undefined : () => setReportId(r.id));
 
@@ -325,15 +326,7 @@ export default function Board() {
         />
       ) : null}
 
-      <PublicCardSheet
-        card={card}
-        onClose={() => setCard(null)}
-        onReport={() => {
-          const id = card?.id ?? null;
-          setCard(null);
-          setReportId(id);
-        }}
-      />
+      <PublicCardSheet ref={cardSheet} onReport={setReportId} />
       <ReportBlockSheet userId={reportId} onClose={() => setReportId(null)} />
     </View>
   );
@@ -492,12 +485,15 @@ function MyCard({
 }
 
 /** All a stranger gets: avatar, username, title, rank, points and badges. No profile behind it. */
-function PublicCardSheet({ card, onClose, onReport }: { card: PublicCard | null; onClose: () => void; onReport: () => void }) {
+type CardSheetHandle = { open: (card: PublicCard) => void };
+const PublicCardSheet = memo(function PublicCardSheet({ ref, onReport }: { ref: Ref<CardSheetHandle>; onReport: (id: string) => void }) {
+  const [open, setOpen] = useState(false);
   // Keep the last card while the sheet animates out.
-  const [shown, setShown] = useState(card);
-  if (card && card !== shown) setShown(card);
+  const [shown, setShown] = useState<PublicCard | null>(null);
+  useImperativeHandle(ref, () => ({ open: (card) => { setShown(card); setOpen(true); } }), []);
+  const close = useCallback(() => setOpen(false), []);
   return (
-    <Sheet visible={!!card} onClose={onClose}>
+    <Sheet visible={open} onClose={close}>
       {shown ? (
         <View style={styles.cardSheet}>
           <StreakAvatar name={shown.username} tone={shown.avatarTone} size={88} streak={shown.streak} animate />
@@ -514,12 +510,12 @@ function PublicCardSheet({ card, onClose, onReport }: { card: PublicCard | null;
           <View style={styles.cardBadges}>
             <PlayerBadges id={shown.id} label={false} />
           </View>
-          <Button label="Report or block" variant="soft" onPress={onReport} style={{ alignSelf: 'stretch' }} />
+          <Button label="Report or block" variant="soft" onPress={() => { close(); onReport(shown.id); }} style={{ alignSelf: 'stretch' }} />
         </View>
       ) : null}
     </Sheet>
   );
-}
+});
 
 const styles = StyleSheet.create({
   switch: { marginBottom: space.lg },

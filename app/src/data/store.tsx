@@ -193,16 +193,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const myRivalryLock = useMemo(() => rivalryLock(rivalries, ME_ID), [rivalries]);
   const visibleNotifications = useMemo(() => recent(notifications, now).filter((n) => !blockedIds.includes(n.userId)), [notifications, blockedIds, now]);
   const incomingRequests = useMemo(() => seedStrangers.filter((p) => incomingIds.includes(p.id) && !blockedIds.includes(p.id)), [incomingIds, blockedIds]);
-  const everyone = useMemo(
-    () => [
+  const everyone = useMemo(() => {
+    const players = [
       // Players who aren't your friends (seed friends count here for a new account), then friends and you.
       ...[...seedEveryone, ...seedProfiles].filter(
         (p) => p.id !== ME_ID && !blockedIds.includes(p.id) && !profileIds.has(p.id),
       ),
       ...visibleProfiles,
-    ],
-    [blockedIds, profileIds, visibleProfiles],
-  );
+    ];
+    // Demo stand-in for the server's Heavyweight Champ: all-time #1, ties to whoever got there first.
+    const champ = players.reduce<Profile | null>((best, p) => !best || p.totalPoints > best.totalPoints
+      || (p.totalPoints === best.totalPoints && p.reachedAt < best.reachedAt) ? p : best, null);
+    return players.map((p) => p === champ && p.id !== ME_ID ? { ...p, title: 'Heavyweight Champ' } : p);
+  }, [blockedIds, profileIds, visibleProfiles]);
   const nameOf = useCallback(
     (p: Profile) => (p.id === ME_ID || friends.some((f) => f.id === p.id) ? p.firstName : `@${p.username}`),
     [friends],
@@ -499,7 +502,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     searchUsers: async () => [],
     // Demo players show the badge their title names.
     playerBadges: async (id) => id === me.id ? badges.filter((b) => b.earnedAt)
-      : seedBadges.filter((b) => b.name === profile(id)?.title)
+      : seedBadges.filter((b) => b.name === (everyone.find((p) => p.id === id) ?? profile(id))?.title)
         .map((b) => ({ ...b, earnedAt: b.earnedAt ?? new Date().toISOString(), progress: null })),
     session, me, profiles: visibleProfiles, friends, strangers, feed: visibleFeed, stops,
     rivalries: visibleRivalries, rivalryLock: myRivalryLock, badges, stats, sentRequests,

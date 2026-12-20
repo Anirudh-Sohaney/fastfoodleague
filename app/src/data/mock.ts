@@ -357,7 +357,8 @@ const HANDLE_A = ['nugget', 'taco', 'fry', 'baja', 'shake', 'combo', 'drivethru'
   'frosty', 'spicy', 'sauce', 'cheesy', 'biscuit', 'tender', 'supreme', 'melt', 'nacho', 'mcflurry'];
 const HANDLE_B = ['king', 'queen', 'goblin', 'demon', 'fiend', 'boss', 'gremlin', 'enjoyer', 'hunter', 'bandit',
   'wizard', 'addict', 'legend', 'gang', 'kid', 'lord', 'hoarder', 'menace'];
-const TITLES = ['Drive-Thru Demon', 'Big Spender', 'Baja Blast Addict', 'Loyal Soldier', 'The Tourist', 'Heavyweight Champ'];
+// Heavyweight Champ isn't random: the store crowns whoever is #1 all time.
+const TITLES = ['Drive-Thru Demon', 'Big Spender', 'Baja Blast Addict', 'Loyal Soldier', 'The Tourist'];
 const TONES: Profile['avatarTone'][] = ['primary', 'win', 'highlight', 'soft', 'ink'];
 
 /**
