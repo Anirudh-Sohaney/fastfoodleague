@@ -208,7 +208,7 @@ Two boards. Friends is where people know each other; Everyone is there so nobody
 
 ### Badges
 
-Five badges, awarded only by the server from counted visits (held and removed visits never count). Earning one posts "earned <badge>" to friends' feeds and notifies the owner. Any earned badge can be picked as the title shown under the name. Locked badges show progress on the You tab.
+Six badges, awarded only by the server from counted visits (held and removed visits never count). Earning one posts "earned <badge>" to friends' feeds and notifies the owner. Any earned badge can be picked as the title shown under the name. Locked badges show progress on the You tab.
 
 | Badge | How to earn it | Keeps it? |
 | --- | --- | --- |
@@ -216,11 +216,13 @@ Five badges, awarded only by the server from counted visits (held and removed vi
 | Baja Blast Addict | 5 Taco Bell runs within any 7 days | Permanent |
 | Loyal Soldier | 10 runs at one chain | Permanent |
 | The Tourist | Runs at 10 different chains | Permanent |
-| Drive-Thru Demon | #1 on your own friends board (all-time points, ties to whoever got there first), with at least one friend on it and more than 0 points | Moves: when someone passes you, yours expires and that title clears; taking #1 back earns it again with a new post |
+| Drive-Thru Demon | #1 on your own friends board this week (points since Monday 12:00 AM US Central, ties to whoever got there first), with at least one friend on it and more than 0 points | Moves: when someone passes you, or the week rolls over and you aren't #1 again, yours expires and that title clears; taking #1 back earns it again with a new post |
+| Heavyweight Champ | #1 on the Everyone board, all time, with more than 0 points. Players hidden from Everyone or with scoring off don't count | One holder in the whole app. When someone passes you it moves to them |
 
 - Chains are matched by identity (`src/lib/chains.ts` and the matching SQL), so "McDonalds" and "McDonald's" are one chain for Loyal Soldier and The Tourist.
 - Each player is judged on their own friends board, so two people in different friend groups can both hold Drive-Thru Demon.
-- Checks run when a visit is counted, held, released or removed, when friends are added, removed or blocked, and when scoring is turned off or on (`supabase/migrations/20261220020000_badge_awards.sql`). Permanent badges stay even if the visit that earned them is later removed.
+- An hourly job (`refresh-weekly-badges`) clears Drive-Thru Demon at the Monday rollover, since the weekly board resets without any visit.
+- Checks run when a visit is counted, held, released or removed, when friends are added, removed or blocked, and when scoring is turned off or on (`supabase/migrations/20261220020000_badge_awards.sql`, `20261220030000_weekly_demon_champ.sql`). Permanent badges stay even if the visit that earned them is later removed.
 
 ### The feed
 
