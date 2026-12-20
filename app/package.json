@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "expo lint",
     "db:types": "npx supabase gen types typescript --linked --schema public > src/lib/database.types.ts && npx oxfmt src/lib/database.types.ts",
-    "test": "node --import ./tests/resolve.mjs --test tests/*.test.mjs"
+    "test": "node --import ./tests/resolve.mjs --test tests/*.test.mjs",
+    "postinstall": "patch-package"
   },
   "dependencies": {
     "@expo-google-fonts/courier-prime": "^0.4.1",
@@ -53,6 +54,7 @@
     "@types/react": "~19.3.0",
     "eslint": "^9.0.0",
     "eslint-config-expo": "~58.0.4",
+    "patch-package": "^8.0.1",
     "typescript": "~6.0.3"
   }
 }
