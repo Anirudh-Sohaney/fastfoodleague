@@ -13,7 +13,8 @@ import {
   type ViewStyle,
 } from 'react-native';
 import type { LucideProps } from 'lucide-react-native';
-import type { AvatarTone } from '@/data/types';
+import { Image } from 'expo-image';
+import type { AvatarTone, Photo } from '@/data/types';
 import { haptic } from '@/lib/haptics';
 import { colors, fonts, outline, radius, space, type } from '@/theme/tokens';
 
@@ -88,6 +89,7 @@ export function Avatar({
   size = 44,
   round,
   outlined,
+  photo,
 }: {
   name: string;
   tone: AvatarTone;
@@ -96,6 +98,8 @@ export function Avatar({
   round?: number;
   /** Ink outline, for large squircle avatars on cards. */
   outlined?: boolean;
+  /** Approved profile photo (self and friends only); the initial shows underneath while it loads. */
+  photo?: Photo | null;
 }) {
   return (
     <View
@@ -120,6 +124,15 @@ export function Avatar({
       >
         {name.replace(/^@/, '').charAt(0).toUpperCase()}
       </Text>
+      {photo ? (
+        <Image
+          source={{ uri: photo.uri, cacheKey: photo.key }}
+          cachePolicy="memory-disk"
+          recyclingKey={photo.key}
+          transition={120}
+          style={{ position: 'absolute', width: '100%', height: '100%', borderRadius: round ?? size / 2 }}
+        />
+      ) : null}
     </View>
   );
 }

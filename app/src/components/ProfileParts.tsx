@@ -28,7 +28,7 @@ export function ProfileHeader({ profile, onTitlePress }: { profile: Profile; onT
   return (
     <View style={styles.header}>
       <View style={styles.avatarWrap}>
-        <StreakAvatar name={profile.firstName} tone={profile.avatarTone} size={104} streak={profile.streakDays} animate />
+        <StreakAvatar name={profile.firstName} tone={profile.avatarTone} size={104} streak={profile.streakDays} animate photo={profile.photo} />
       </View>
       {chip ? (
         onTitlePress ? (

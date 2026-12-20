@@ -1,4 +1,4 @@
-import type { AvatarTone, Badge, FeedPost, MyStats, Notification, Profile, Rivalry } from './types';
+import type { AvatarTone, Badge, FeedPost, MyStats, Notification, Photo, Profile, Rivalry } from './types';
 import type { RivalryLock } from './rules';
 
 export type BoardRow = {
@@ -80,6 +80,17 @@ export function cardProfile(c: CardRow): Profile {
     topChain: null,
     reachedAt: '',
   };
+}
+
+/** Attach approved photos (self and friends only) to the decoded profiles. */
+export function withPhotos<T extends { profiles: Profile[]; people: Map<string, Profile> }>(data: T, photos: Map<string, Photo>): T {
+  if (!photos.size) return data;
+  const people = new Map(data.people);
+  photos.forEach((photo, id) => {
+    const p = people.get(id);
+    if (p) people.set(id, { ...p, photo });
+  });
+  return { ...data, people, profiles: data.profiles.map((p) => (photos.has(p.id) ? { ...p, photo: photos.get(p.id) } : p)) };
 }
 
 export function decodeSnapshot(raw: Snapshot) {

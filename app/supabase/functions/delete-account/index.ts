@@ -1,6 +1,6 @@
 // Settings → Delete account. Deleting the auth user cascades to the profile, visits, feed posts,
 // badges, friendships, rivalries and reports (see the core migration's foreign keys).
-// Receipt photos in Storage get removed here too once the receipt pipeline lands.
+// Profile photos are removed below; receipt photos will be too once the receipt pipeline lands.
 import { adminClient, caller, cors, json } from '../_shared/server.ts';
 
 Deno.serve(async (req) => {
@@ -10,6 +10,12 @@ Deno.serve(async (req) => {
   const admin = adminClient();
   const user = await caller(req, admin);
   if (!user) return json({ error: 'unauthorized' }, 401);
+
+  // Profile photos live in Storage, which doesn't cascade: remove both folders first.
+  for (const bucket of ['avatars', 'avatar-uploads']) {
+    const { data: files } = await admin.storage.from(bucket).list(user.id, { limit: 1000 });
+    if (files?.length) await admin.storage.from(bucket).remove(files.map((f) => `${user.id}/${f.name}`));
+  }
 
   const { error } = await admin.auth.admin.deleteUser(user.id);
   if (error) return json({ error: 'server' }, 500);

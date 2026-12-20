@@ -2,8 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { AppState, Alert } from 'react-native';
 import { supabase } from '@/lib/supabase';
 import type { Database } from '@/lib/database.types';
-import type { Badge, BadgeId } from './types';
-import { cardProfile, decodeSnapshot, type CardRow, type Snapshot } from './serverState';
+import type { Badge, BadgeId, Photo } from './types';
+import { cardProfile, decodeSnapshot, withPhotos, type CardRow, type Snapshot } from './serverState';
 
 type Functions = Database['public']['Functions'];
 // PostgreSQL set_title deliberately accepts NULL to clear the title; typegen misses nullable arguments.
@@ -27,6 +27,27 @@ export function useServerData(userId: string | null) {
   const account = useRef(userId);
   const version = useRef(0);
   const searchIds = useRef<string[]>([]);
+  // Signed photo URLs by storage path; re-signed only near expiry so images don't reload every refresh.
+  const signed = useRef(new Map<string, { uri: string; until: number }>());
+  const photos = useCallback(async (): Promise<Map<string, Photo>> => {
+    const out = new Map<string, Photo>();
+    // Photos are decoration: a failure here never fails the refresh.
+    const { data: rows, error: failure } = await supabase.rpc('friend_avatars');
+    if (failure || !rows) return out;
+    const now = Date.now();
+    const stale = rows.map((r) => r.avatar_path).filter((path) => (signed.current.get(path)?.until ?? 0) < now + 3600_000);
+    if (stale.length) {
+      const { data: urls } = await supabase.storage.from('avatars').createSignedUrls(stale, 86400);
+      urls?.forEach((u) => {
+        if (u.path && u.signedUrl) signed.current.set(u.path, { uri: u.signedUrl, until: now + 86400_000 });
+      });
+    }
+    rows.forEach((r) => {
+      const url = signed.current.get(r.avatar_path);
+      if (url) out.set(r.id, { uri: url.uri, key: r.avatar_path });
+    });
+    return out;
+  }, []);
   useLayoutEffect(() => {
     account.current = userId;
   }, [userId]);
@@ -57,24 +78,25 @@ export function useServerData(userId: string | null) {
     try {
       const snapshot = raw as unknown as Snapshot;
       const ids = [...new Set([...snapshot.candidates.map((c) => c.id), ...searchIds.current])];
-      const [records, cards] = await Promise.all([
+      const [records, cards, faces] = await Promise.all([
         supabase.rpc('rivalry_records', { ids }),
         supabase.rpc('public_cards', { ids: searchIds.current }),
+        photos().catch(() => new Map<string, Photo>()),
       ]);
       if (records.error || cards.error) throw records.error ?? cards.error;
       if (account.current !== userId || ticket !== version.current) return;
-      const decoded = decodeSnapshot({
+      const decoded = withPhotos(decodeSnapshot({
         ...snapshot,
         cards: [...snapshot.cards, ...(cards.data ?? [])],
         records: { ...snapshot.records, ...(records.data as Snapshot['records']) },
-      });
+      }), faces);
       if (!decoded.profiles.some((p) => p.id === userId)) throw new Error('missing_profile');
       setState({ userId, data: decoded });
       setError(null);
     } catch (failure) {
       if (account.current === userId && ticket === version.current) setError(friendlyError(failure));
     }
-  }, [userId, setError]);
+  }, [userId, setError, photos]);
 
   useEffect(() => {
     if (!userId) return;

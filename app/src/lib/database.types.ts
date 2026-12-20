@@ -656,6 +656,10 @@ export type Database = {
           name: string;
         }[];
       };
+      friend_avatars: {
+        Args: Record<PropertyKey, never>;
+        Returns: { avatar_path: string; id: string }[];
+      };
       public_cards: {
         Args: { ids: string[] };
         Returns: {

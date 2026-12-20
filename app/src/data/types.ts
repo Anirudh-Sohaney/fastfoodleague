@@ -3,8 +3,13 @@
 
 export type AvatarTone = 'primary' | 'win' | 'highlight' | 'soft' | 'ink';
 
+/** A profile photo URL plus a stable cache key (the storage path), so a re-signed URL doesn't reload it. */
+export type Photo = { uri: string; key: string };
+
 export type Profile = {
   id: string;
+  /** Self and friends only, after the server's content check. Strangers never have one. */
+  photo?: Photo | null;
   username: string;
   firstName: string;
   avatarTone: AvatarTone;

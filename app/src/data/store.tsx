@@ -5,6 +5,8 @@ import { groupStops, readNeighborhood, recent, visiblePosts, type Stop } from '@
 import { chainName } from '@/lib/chains';
 import { money } from '@/lib/format';
 import * as auth from '@/lib/auth';
+import * as avatar from '@/lib/avatar';
+import type { Picked } from '@/lib/avatar';
 import { supabase, supabaseConfigured } from '@/lib/supabase';
 import {
   ME_ID,
@@ -113,6 +115,9 @@ type Store = {
   setReminder: (r: Store['reminder']) => void;
   setPushPrefs: (p: Store['pushPrefs']) => void;
   setTitle: (title: string | null) => void | Promise<boolean>;
+  /** Upload a profile photo; resolves to an error message, or null once it passed the server check. */
+  setPhoto: (photo: Picked) => Promise<string | null>;
+  removePhoto: () => Promise<string | null>;
 };
 
 type ActionKey = Exclude<{ [K in keyof Store]: Store[K] extends (...args: never[]) => unknown ? K : never }[keyof Store], 'profile' | 'nameOf' | 'refreshProfile' | 'searchUsers' | 'playerBadges'>;
@@ -406,6 +411,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (id) supabase.from('profile_private').update({ show_on_everyone: on }).eq('id', id).then(() => {});
     },
     setTitle: (title) => setProfiles((ps) => ps.map((p) => (p.id === ME_ID ? { ...p, title } : p))),
+    // Demo only: the photo stays on this device and skips the server check.
+    setPhoto: async (photo) => {
+      setProfiles((ps) => ps.map((p) => (p.id === ME_ID ? { ...p, photo: { uri: photo.uri, key: photo.uri } } : p)));
+      return null;
+    },
+    removePhoto: async () => {
+      setProfiles((ps) => ps.map((p) => (p.id === ME_ID ? { ...p, photo: null } : p)));
+      return null;
+    },
   } satisfies Pick<Store, ActionKey>), []);
 
   const applyProfile = useCallback((p: auth.MyProfile, isNew: boolean) => {
@@ -547,6 +561,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const badge = d?.badges.find(b => b.name === title)?.id;
         if (title===null) return server.mutate('set_title', { badge: null });
         return badge ? server.mutate('set_title', { badge }) : Promise.resolve(false);
+      },
+      setPhoto: async photo => {
+        const result = await avatar.uploadPhoto(realUserId, photo);
+        if (!result.ok) return result.message;
+        await server.refresh();
+        return null;
+      },
+      removePhoto: async () => {
+        const result = await avatar.removePhoto();
+        if (!result.ok) return result.message;
+        await server.refresh();
+        return null;
       },
       logReceipt: () => {},
       report: async (target_user_id, feed_post_id, reason = 'Something else') => {

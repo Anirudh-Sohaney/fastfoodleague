@@ -14,7 +14,7 @@ import { Avatar, Button, Divider, EmptyState, Press } from '@/components/ui';
 import { byPoints, everyoneLeaderboard, periodPoints as pointsFor, rankMoves, type Period } from '@/data/mockServer';
 import { STREAK_FIRE, STREAK_SHOW, VISIT_CAP_CENTS } from '@/data/rules';
 import { useGameplayStore } from '@/data/store';
-import type { AvatarTone, PublicCard } from '@/data/types';
+import type { AvatarTone, Photo, PublicCard } from '@/data/types';
 import { commas } from '@/lib/format';
 import { colors, fonts, outline, radius, space, type } from '@/theme/tokens';
 
@@ -41,9 +41,16 @@ type RowData = {
   /** Places gained since yesterday (negative = dropped). */
   move: number;
   isMe: boolean;
+  /** Self and friends only; the store has no photo for strangers. */
+  photo?: Photo | null;
 };
 
 const EMPTY = new Set<string>();
+
+type BoardData = { rows: RowData[]; mine: RowData; toPass: number | null };
+/** Content offsets of the user's own row: list card + row inside it, or the podium. */
+type Geometry = { listY: number | null; rowY: number | null; podiumY: number | null; podiumH: number };
+const NO_GEOMETRY: Geometry = { listY: null, rowY: null, podiumY: null, podiumH: 0 };
 const MAX_VISIT_POINTS = VISIT_CAP_CENTS / 100;
 
 // Podium order left to right is 2, 1, 3. Each place has its own block height and color.
@@ -68,11 +75,15 @@ export default function Board() {
   const cardSheet = useRef<CardSheetHandle>(null);
   const [reportId, setReportId] = useState<string | null>(null);
 
+  // Each board stays mounted once opened; switching boards only hides one and shows the other,
+  // so going back and forth never rebuilds the rows.
+  const [seen, setSeen] = useState<Record<Which, boolean>>({ friends: which === 'friends', everyone: which === 'everyone' });
+
   // The mock only renders the viewer's view, and the viewer always sees their own rank,
   // so the opt-out set is empty here; the server applies it for everyone else.
   const everyone = useMemo(
     () => {
-      if (which !== 'everyone') return null;
+      if (!seen.everyone) return null;
       if (!store.boards) return everyoneLeaderboard(store.everyone, store.me, period, EMPTY);
       const board = store.boards.everyone[period];
       const card = (r: typeof board.rows[number]): PublicCard => ({
@@ -81,31 +92,37 @@ export default function Board() {
       });
       return { top:board.rows.filter(r=>r.rank<=100).map(card), me:card(board.me!), toPass:board.toPass };
     },
-    [which, store.boards, store.everyone, store.me, period],
+    [seen.everyone, store.boards, store.everyone, store.me, period],
   );
   const friendIds = useMemo(() => new Set(store.friends.map((f) => f.id)), [store.friends]);
+  const profileOf = store.profile;
 
-  const { rows, mine, toPass } = useMemo(() => {
-    if (everyone) {
-      const toRow = (c: PublicCard): RowData => ({
-        id: c.id,
-        rank: c.rank,
-        label: c.id === store.me.id ? 'You' : `@${c.username}`,
-        avatarName: c.username,
-        tone: c.avatarTone,
-        points: c.points,
-        streak: c.streak,
-        move: c.move,
-        isMe: c.id === store.me.id,
-      });
-      return { rows: everyone.top.map(toRow), mine: toRow(everyone.me), toPass: everyone.toPass };
-    }
+  const everyoneData = useMemo((): BoardData | null => {
+    if (!everyone) return null;
+    const toRow = (c: PublicCard): RowData => ({
+      id: c.id,
+      rank: c.rank,
+      label: c.id === store.me.id ? 'You' : `@${c.username}`,
+      avatarName: c.username,
+      tone: c.avatarTone,
+      points: c.points,
+      streak: c.streak,
+      move: c.move,
+      isMe: c.id === store.me.id,
+      photo: profileOf(c.id)?.photo,
+    });
+    return { rows: everyone.top.map(toRow), mine: toRow(everyone.me), toPass: everyone.toPass };
+  }, [everyone, profileOf, store.me.id]);
+
+  const friendsData = useMemo((): BoardData | null => {
+    if (!seen.friends) return null;
     const board = store.boards?.friends[period];
     if (board) {
       const toRow = (p: typeof board.rows[number]): RowData => ({
         id:p.id, rank:p.rank, label:p.id===store.me.id ? 'You' : p.first_name ?? `@${p.username}`,
         avatarName:p.first_name ?? p.username, tone:p.avatar_tone, points:p.points,
         streak:p.streak_days, move:p.move, isMe:p.id===store.me.id,
+        photo:profileOf(p.id)?.photo,
       });
       return {rows:board.rows.map(toRow),mine:toRow(board.me!),toPass:board.toPass};
     }
@@ -121,41 +138,37 @@ export default function Board() {
       streak: p.streakDays,
       move: moves.get(p.id) ?? 0,
       isMe: p.id === store.me.id,
+      photo: p.photo,
     }));
     const i = list.findIndex((r) => r.isMe);
     return { rows: list, mine: list[i], toPass: i > 0 ? list[i - 1].points - list[i].points + 1 : null };
-  }, [everyone, store.boards, store.profiles, store.me.id, period]);
-  const podium = rows.slice(0, 3);
-  const rest = rows.slice(3);
+  }, [seen.friends, store.boards, store.profiles, profileOf, store.me.id, period]);
+  const boards: Record<Which, BoardData | null> = { friends: friendsData, everyone: everyoneData };
+  const { rows, mine, toPass } = boards[which]!;
   const meOnPodium = mine.rank <= 3;
-  const meInList = rows.some((r) => r.isMe);
-  // Blocks stand on the list card; with three players or fewer they get their own base.
-  const hasList = rest.length > 0 || !meInList;
   const friendsEmpty = which === 'friends' && rows.length <= 1;
   const invited = store.invitesSent > 0 || store.sentRequests.length > 0;
 
-  // The user's row offset inside the scroll content: list card + row.
-  const listY = useRef<number | null>(null);
-  const rowY = useRef<number | null>(null);
-  const podiumY = useRef<number | null>(null);
-  const podiumH = useRef(0);
+  // Where the user's own row sits in the scroll content, measured per board (each stays mounted).
+  const geometry = useRef<Record<Which, Geometry>>({ friends: { ...NO_GEOMETRY }, everyone: { ...NO_GEOMETRY } });
   const scrollY = useRef(0);
   const sceneH = useRef(0);
   const pinnedRef = useRef(false);
   const [pinned, setPinned] = useState(false);
   const clearance = useTabClearance();
   const recheckPinned = useCallback(() => {
-    const contentY = meOnPodium ? podiumY.current
-      : listY.current !== null && rowY.current !== null ? listY.current + rowY.current : null;
+    const g = geometry.current[which];
+    const contentY = meOnPodium ? g.podiumY
+      : g.listY !== null && g.rowY !== null ? g.listY + g.rowY : null;
     const rowTop = contentY === null ? null : contentY - scrollY.current;
-    const ownHeight = meOnPodium ? podiumH.current : ROW_H;
+    const ownHeight = meOnPodium ? g.podiumH : ROW_H;
     const next = !friendsEmpty && rowTop !== null && sceneH.current > 0
       && (rowTop + ownHeight <= 0 || rowTop >= sceneH.current - clearance);
     if (next !== pinnedRef.current) {
       pinnedRef.current = next;
       setPinned(next);
     }
-  }, [clearance, friendsEmpty, meOnPodium]);
+  }, [clearance, friendsEmpty, meOnPodium, which]);
   useLayoutEffect(recheckPinned, [recheckPinned, period, which]);
   const latestRecheck = useRef(recheckPinned);
   useLayoutEffect(() => { latestRecheck.current = recheckPinned; }, [recheckPinned]);
@@ -165,7 +178,7 @@ export default function Board() {
     if (animationCheck.current !== null) clearTimeout(animationCheck.current);
   }, []);
 
-  /** Switch period or board; rows glide to their new rank instead of jumping. */
+  /** Switch period; rows glide to their new rank instead of jumping. */
   const change = (apply: () => void) => {
     const version = ++animationVersion.current;
     const finish = () => {
@@ -184,30 +197,38 @@ export default function Board() {
     apply();
   };
   const choosePeriod = (next: Period) => next !== period && change(() => setPeriod(next));
-  const chooseBoard = (next: Which) => next !== which && change(() => setWhich(next));
+  // Boards just swap: the other one is already mounted (or mounts once, the first time).
+  const chooseBoard = (next: Which) => {
+    if (next === which) return;
+    if (!seen[next]) setSeen((s) => ({ ...s, [next]: true }));
+    setWhich(next);
+  };
+  const chooseRef = useRef(chooseBoard);
+  useLayoutEffect(() => { chooseRef.current = chooseBoard; });
+  const seeEveryone = useCallback(() => chooseRef.current('everyone'), []);
+  // Hidden boards lay out at zero size: only the visible board's measurements count.
+  const shownRef = useRef(which);
+  useLayoutEffect(() => { shownRef.current = which; }, [which]);
+  const measure = useCallback((board: Which, patch: Partial<Geometry>) => {
+    if (board !== shownRef.current) return;
+    Object.assign(geometry.current[board], patch);
+    latestRecheck.current();
+  }, []);
 
   // Friends open their full profile anywhere; strangers only ever get the public card.
-  const open = (r: RowData) => {
+  const open = useCallback((r: RowData) => {
     if (r.isMe) return router.navigate('/you');
     if (friendIds.has(r.id)) return router.push({ pathname: '/friend/[id]', params: { id: r.id } });
     const c = everyone?.top.find((x) => x.id === r.id);
     if (c) cardSheet.current?.open(c);
-  };
-  const longPress = (r: RowData) => (r.isMe || friendIds.has(r.id) ? undefined : () => setReportId(r.id));
+  }, [friendIds, everyone]);
+  const longPress = useCallback(
+    (r: RowData) => (r.isMe || friendIds.has(r.id) ? undefined : () => setReportId(r.id)),
+    [friendIds],
+  );
 
-  const hidden = which === 'everyone' && !store.showOnEveryone;
-  // A visit scores at most $30, so this is the fewest receipts that could pass the next player.
-  const receipts = toPass === null ? 0 : Math.ceil(toPass / MAX_VISIT_POINTS);
-  const myNote = hidden
-    ? 'Hidden from Everyone · only you see this'
-    : toPass === null
-      ? 'You’re on top. Stay there.'
-      : `Log ${receipts} ${receipts === 1 ? 'receipt' : 'receipts'} to climb`;
+  const myNote = noteFor(which, toPass, store.showOnEveryone);
   const myNoteSpoken = toPass === null ? myNote : `${toPass} ${toPass === 1 ? 'point' : 'points'} to pass number ${mine.rank - 1}`;
-  const trackMine = (e: { nativeEvent: { layout: { y: number } } }) => {
-    rowY.current = e.nativeEvent.layout.y;
-    recheckPinned();
-  };
 
   return (
     <View style={{ flex: 1 }} onLayout={(e) => { sceneH.current = e.nativeEvent.layout.height; recheckPinned(); }}>
@@ -221,98 +242,43 @@ export default function Board() {
 
         <Segmented options={BOARDS} value={which} onChange={chooseBoard} style={styles.switch} />
 
-        {friendsEmpty ? (
-          <View style={{ gap: space.md }}>
-            {/* Copy follows whether they've already sent their link. */}
-            <EmptyState
-              icon={UserPlus}
-              title={invited ? 'Invites sent. Now we wait.' : 'A league of one. Invite people.'}
-              action={invited ? 'Invite more people' : 'Invite people'}
-              onPress={() => router.push('/friends')}
-            />
-            <Button label="See where you rank on Everyone" variant="soft" icon={Trophy} onPress={() => chooseBoard('everyone')} />
+        {friendsEmpty ? null : (
+          <View style={styles.chips} accessibilityRole="tablist">
+            {PERIODS.map((p) => {
+              const on = period === p.key;
+              return (
+                <Press
+                  key={p.key}
+                  onPress={() => choosePeriod(p.key)}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: on }}
+                  accessibilityLabel={p.label}
+                  style={[styles.chip, on && styles.chipOn]}
+                >
+                  <Text style={[type.chip, on && { color: colors.onPrimary }]}>{p.label}</Text>
+                </Press>
+              );
+            })}
           </View>
-        ) : (
-          <>
-            <View style={styles.chips} accessibilityRole="tablist">
-              {PERIODS.map((p) => {
-                const on = period === p.key;
-                return (
-                  <Press
-                    key={p.key}
-                    onPress={() => choosePeriod(p.key)}
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected: on }}
-                    accessibilityLabel={p.label}
-                    style={[styles.chip, on && styles.chipOn]}
-                  >
-                    <Text style={[type.chip, on && { color: colors.onPrimary }]}>{p.label}</Text>
-                  </Press>
-                );
-              })}
-            </View>
-
-            <View style={styles.podium} accessibilityRole="list" onLayout={e => {
-              podiumY.current=e.nativeEvent.layout.y; podiumH.current=e.nativeEvent.layout.height; recheckPinned();
-            }}>
-              {PLACES.map((place) => {
-                const r = podium[place.index];
-                return r ? (
-                  <PodiumSpot
-                    key={r.id}
-                    row={r}
-                    place={place}
-                    base={!hasList}
-                    onPress={() => open(r)}
-                    onLongPress={longPress(r)}
-                  />
-                ) : (
-                  <View key={place.index} style={styles.spot} />
-                );
-              })}
-            </View>
-
-            {hasList ? (
-              <View
-                style={styles.list}
-                accessibilityRole="list"
-                onLayout={(e) => { listY.current = e.nativeEvent.layout.y; recheckPinned(); }}
-              >
-                {rest.map((r, i) => (
-                  <View key={r.id} onLayout={r.isMe ? trackMine : undefined}>
-                    {i > 0 ? <Divider inset={space.lg} /> : null}
-                    <BoardRow row={r} note={r.isMe ? myNote : null} onPress={() => open(r)} onLongPress={longPress(r)} />
-                  </View>
-                ))}
-                {/* Outside the top 100: a gap, then the user's own row at their real rank. */}
-                {!meInList ? (
-                  <Fragment key="mine">
-                    <Text style={styles.gap} accessibilityElementsHidden importantForAccessibility="no">···</Text>
-                    <View onLayout={trackMine}>
-                      <BoardRow row={mine} note={myNote} onPress={() => open(mine)} />
-                    </View>
-                  </Fragment>
-                ) : null}
-              </View>
-            ) : null}
-
-            {which === 'friends' ? (
-              <Press
-                onPress={() => router.push('/friends')}
-                accessibilityLabel="Find your friends"
-                scaleTo={0.98}
-                style={styles.search}
-              >
-                <Search size={20} color={colors.textMuted} strokeWidth={2.25} />
-                <Text style={styles.searchText}>Find your friends</Text>
-              </Press>
-            ) : (
-              <Text style={[type.bodySmall, styles.footnote]}>
-                Everyone on the app. Strangers only see your username, title, badges and points.
-              </Text>
-            )}
-          </>
         )}
+
+        {BOARDS.map(({ key }) => {
+          const data = boards[key];
+          return data ? (
+            <View key={key} style={key === which ? null : styles.offstage}>
+              <BoardBody
+                board={key}
+                data={data}
+                note={noteFor(key, data.toPass, store.showOnEveryone)}
+                invited={invited}
+                onOpen={open}
+                onLongPress={longPress}
+                onMeasure={measure}
+                onSeeEveryone={seeEveryone}
+              />
+            </View>
+          ) : null;
+        })}
       </Screen>
 
       {pinned ? (
@@ -331,6 +297,125 @@ export default function Board() {
     </View>
   );
 }
+
+// A visit scores at most $30, so this is the fewest receipts that could pass the next player.
+function noteFor(board: Which, toPass: number | null, showOnEveryone: boolean) {
+  if (board === 'everyone' && !showOnEveryone) return 'Hidden from Everyone · only you see this';
+  if (toPass === null) return 'You’re on top. Stay there.';
+  const receipts = Math.ceil(toPass / MAX_VISIT_POINTS);
+  return `Log ${receipts} ${receipts === 1 ? 'receipt' : 'receipts'} to climb`;
+}
+
+/**
+ * One board's podium, list and footer. Memoized and kept mounted while hidden, so switching
+ * Friends/Everyone is a show/hide instead of rebuilding ~100 rows.
+ */
+const BoardBody = memo(function BoardBody({
+  board,
+  data,
+  note,
+  invited,
+  onOpen,
+  onLongPress,
+  onMeasure,
+  onSeeEveryone,
+}: {
+  board: Which;
+  data: BoardData;
+  note: string;
+  invited: boolean;
+  onOpen: (r: RowData) => void;
+  onLongPress: (r: RowData) => (() => void) | undefined;
+  onMeasure: (board: Which, patch: Partial<Geometry>) => void;
+  onSeeEveryone: () => void;
+}) {
+  const { rows, mine } = data;
+  if (board === 'friends' && rows.length <= 1) {
+    return (
+      <View style={{ gap: space.md }}>
+        {/* Copy follows whether they've already sent their link. */}
+        <EmptyState
+          icon={UserPlus}
+          title={invited ? 'Invites sent. Now we wait.' : 'A league of one. Invite people.'}
+          action={invited ? 'Invite more people' : 'Invite people'}
+          onPress={() => router.push('/friends')}
+        />
+        <Button label="See where you rank on Everyone" variant="soft" icon={Trophy} onPress={onSeeEveryone} />
+      </View>
+    );
+  }
+  const podium = rows.slice(0, 3);
+  const rest = rows.slice(3);
+  const meInList = rows.some((r) => r.isMe);
+  // Blocks stand on the list card; with three players or fewer they get their own base.
+  const hasList = rest.length > 0 || !meInList;
+  const trackMine = (e: { nativeEvent: { layout: { y: number } } }) => {
+    onMeasure(board, { rowY: e.nativeEvent.layout.y });
+  };
+  return (
+    <>
+      <View style={styles.podium} accessibilityRole="list" onLayout={(e) => {
+        onMeasure(board, { podiumY: e.nativeEvent.layout.y, podiumH: e.nativeEvent.layout.height });
+      }}>
+        {PLACES.map((place) => {
+          const r = podium[place.index];
+          return r ? (
+            <PodiumSpot
+              key={r.id}
+              row={r}
+              place={place}
+              base={!hasList}
+              onPress={() => onOpen(r)}
+              onLongPress={onLongPress(r)}
+            />
+          ) : (
+            <View key={place.index} style={styles.spot} />
+          );
+        })}
+      </View>
+
+      {hasList ? (
+        <View
+          style={styles.list}
+          accessibilityRole="list"
+          onLayout={(e) => onMeasure(board, { listY: e.nativeEvent.layout.y })}
+        >
+          {rest.map((r, i) => (
+            <View key={r.id} onLayout={r.isMe ? trackMine : undefined}>
+              {i > 0 ? <Divider inset={space.lg} /> : null}
+              <BoardRow row={r} note={r.isMe ? note : null} onPress={() => onOpen(r)} onLongPress={onLongPress(r)} />
+            </View>
+          ))}
+          {/* Outside the top 100: a gap, then the user's own row at their real rank. */}
+          {!meInList ? (
+            <Fragment key="mine">
+              <Text style={styles.gap} accessibilityElementsHidden importantForAccessibility="no">···</Text>
+              <View onLayout={trackMine}>
+                <BoardRow row={mine} note={note} onPress={() => onOpen(mine)} />
+              </View>
+            </Fragment>
+          ) : null}
+        </View>
+      ) : null}
+
+      {board === 'friends' ? (
+        <Press
+          onPress={() => router.push('/friends')}
+          accessibilityLabel="Find your friends"
+          scaleTo={0.98}
+          style={styles.search}
+        >
+          <Search size={20} color={colors.textMuted} strokeWidth={2.25} />
+          <Text style={styles.searchText}>Find your friends</Text>
+        </Press>
+      ) : (
+        <Text style={[type.bodySmall, styles.footnote]}>
+          Everyone on the app. Strangers only see your username, title, badges and points.
+        </Text>
+      )}
+    </>
+  );
+});
 
 /** Top three stand on blocks: avatar (crowned at #1), name, then the block with rank and points. */
 function PodiumSpot({
@@ -367,10 +452,10 @@ function PodiumSpot({
       ) : null}
       {/* A fire ring wins over the place ring; the leader's flames move. */}
       {fire ? (
-        <StreakAvatar name={row.avatarName} tone={row.tone} size={place.avatar} streak={row.streak} animate={first} />
+        <StreakAvatar name={row.avatarName} tone={row.tone} size={place.avatar} streak={row.streak} animate={first} photo={row.photo} />
       ) : (
         <View style={[styles.ring, { borderColor: place.ring, borderRadius: place.avatar }]}>
-          <Avatar name={row.avatarName} tone={row.tone} size={place.avatar} />
+          <Avatar name={row.avatarName} tone={row.tone} size={place.avatar} photo={row.photo} />
         </View>
       )}
       <Text style={styles.spotName} numberOfLines={1}>{row.label}</Text>
@@ -415,7 +500,7 @@ function BoardRow({
       accessibilityHint={onLongPress ? 'Long press to report or block' : undefined}
     >
       <Text style={styles.rank}>{commas(rank)}</Text>
-      <StreakAvatar name={row.avatarName} tone={row.tone} size={36} streak={row.streak} />
+      <StreakAvatar name={row.avatarName} tone={row.tone} size={36} streak={row.streak} photo={row.photo} />
       <View style={styles.rowBody}>
         <View style={styles.nameLine}>
           <Text style={styles.rowName} numberOfLines={1}>{label}</Text>
@@ -469,7 +554,7 @@ function MyCard({
       accessibilityLabel={`Your rank, ${commas(row.rank)}, ${row.points} points. ${spoken}`}
     >
       <View style={styles.pinnedTop}>
-        <StreakAvatar name={row.avatarName} tone={row.tone} size={44} streak={row.streak} />
+        <StreakAvatar name={row.avatarName} tone={row.tone} size={44} streak={row.streak} photo={row.photo} />
         <View style={styles.rowBody}>
           <Text style={styles.pinnedRank} numberOfLines={1}>#{commas(row.rank)} · You</Text>
           <Text style={styles.note} numberOfLines={1}>{note}</Text>
@@ -518,6 +603,8 @@ const PublicCardSheet = memo(function PublicCardSheet({ ref, onReport }: { ref: 
 });
 
 const styles = StyleSheet.create({
+  // Hidden but kept mounted, so it doesn't rebuild when shown again.
+  offstage: { display: 'none' },
   switch: { marginBottom: space.lg },
   chips: { flexDirection: 'row', gap: space.sm, marginBottom: space.lg },
   chip: {

@@ -43,11 +43,21 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Fast Food League uses the camera to snap your receipts.",
-          "recordAudioAndroid": false
+          "cameraPermission": "Fast Food League uses the camera to snap your receipts and take profile photos.",
+          "recordAudioAndroid": false,
+          "microphonePermission": false
         }
       ],
-      "expo-sqlite"
+      "expo-sqlite",
+      "expo-image",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Fast Food League uses your photos so you can pick a profile photo.",
+          "cameraPermission": "Fast Food League uses the camera to snap your receipts and take profile photos.",
+          "microphonePermission": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

@@ -48,7 +48,7 @@ export default function Notifications() {
                   style={styles.row}
                   accessibilityLabel={`${name} ${n.text}`}
                 >
-                  <Avatar name={name} tone={who.avatarTone} size={40} />
+                  <Avatar name={name} tone={who.avatarTone} size={40} photo={who.photo} />
                   <Text style={[type.body, { flex: 1, color: colors.textMuted }]}>
                     <Text style={{ fontFamily: fonts.medium, color: colors.text }}>{name}</Text> {n.text}
                   </Text>
