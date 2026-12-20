@@ -135,9 +135,10 @@ export default function Welcome() {
       <Reveal order={0} style={[styles.bar, { paddingTop: insets.top + space.sm }]}>
         <View style={styles.side} />
         <ModeSwitch mode={mode} onChange={switchMode} reduceMotion={reduceMotion} />
-        {/* DEV ONLY, stripped from release builds by __DEV__. Sign in: the seeded test account.
+        {/* DEV ONLY: debug builds, or a local test build made with EXPO_PUBLIC_DEV_SKIP=1 (never set for
+            store builds). Sign in: the seeded test account.
             Sign up: a brand-new empty account, which starts on the invite screen. */}
-        {__DEV__ ? (
+        {__DEV__ || process.env.EXPO_PUBLIC_DEV_SKIP === '1' ? (
           <Press
             onPress={() =>
               signup

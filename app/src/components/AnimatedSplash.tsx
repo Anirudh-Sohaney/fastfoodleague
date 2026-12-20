@@ -15,7 +15,7 @@ import { colors, space } from '@/theme/tokens';
 /*
  * Launch sequence, played once per cold start over the first real screen.
  *
- *   0 ms     mustard fill rises from the bottom
+ *   0 ms     mustard panel already covers the screen (same color as the native splash)
  *   120 ms   logo lines land in order: FAST streaks in from the left, FOOD and LEAGUE rise in
  *   520 ms   food pops in one by one, left to right, fanned out like an open hand fan
  *   ~1.3 s   short hold
@@ -54,7 +54,6 @@ const SPREAD = 116; // total fan angle in degrees
 const POP = 240;
 
 // Timing (ms). Entrance is authored; exit is quicker than entrance.
-const FILL = 520;
 const LINE_START = 120;
 const LINE_IN = 340;
 const LINE_STAGGER = 90;
@@ -82,7 +81,7 @@ function seg(t: number, from: number, dur: number, ease?: EasingFunction) {
 function timeline(reduce: boolean) {
   const lineEnd = LINE_START + (LOGO.length - 1) * LINE_STAGGER + LINE_IN;
   const fanEnd = FAN_START + (FAN.length - 1) * POP_STAGGER + POP;
-  const reveal = reduce ? R_POP_START + R_POP + HOLD : Math.max(FILL, lineEnd, fanEnd) + HOLD;
+  const reveal = reduce ? R_POP_START + R_POP + HOLD : Math.max(lineEnd, fanEnd) + HOLD;
   return { reveal, end: reveal + (reduce ? FADE : EXIT) };
 }
 
@@ -129,7 +128,8 @@ export function AnimatedSplash({ onReveal, onDone }: { onReveal: () => void; onD
   const panel = useAnimatedStyle(() => {
     const t = clock.value;
     if (reduce) return { opacity: seg(t, 0, FADE) - seg(t, reveal, FADE), transform: [{ translateY: 0 }] };
-    const up = t < reveal ? (1 - seg(t, 0, FILL, arrive)) * height : -seg(t, reveal, EXIT, leave) * height;
+    // Starts in place: rising from below showed the screen underneath for a frame.
+    const up = -seg(t, reveal, EXIT, leave) * height;
     return { opacity: 1, transform: [{ translateY: up }] };
   });
 
@@ -144,7 +144,6 @@ export function AnimatedSplash({ onReveal, onDone }: { onReveal: () => void; onD
   const pivotY = ITEM / 2 + RADIUS;
 
   return (
-    <>
     <Animated.View pointerEvents="none" accessibilityLabel="Fast Food League" style={[StyleSheet.absoluteFill, styles.panel, panel]}>
       <View style={{ width: fanW, height: fanH }}>
         {FAN.map((src, i) => {
@@ -171,9 +170,6 @@ export function AnimatedSplash({ onReveal, onDone }: { onReveal: () => void; onD
         ))}
       </View>
     </Animated.View>
-    {/* Covers the screen while the images load; the panel sits below the screen until the clock starts. */}
-    {ready ? null : <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.highlight, zIndex: 101 }]} />}
-    </>
   );
 }
 
