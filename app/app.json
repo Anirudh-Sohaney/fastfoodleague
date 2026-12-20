@@ -46,7 +46,8 @@
           "cameraPermission": "Fast Food League uses the camera to snap your receipts.",
           "recordAudioAndroid": false
         }
-      ]
+      ],
+      "expo-sqlite"
     ],
     "experiments": {
       "typedRoutes": true

@@ -118,7 +118,7 @@ export function Avatar({
           color: tone === 'ink' || tone === 'primary' ? colors.surface : colors.text,
         }}
       >
-        {name.charAt(0).toUpperCase()}
+        {name.replace(/^@/, '').charAt(0).toUpperCase()}
       </Text>
     </View>
   );
@@ -325,15 +325,18 @@ export function ProgressBar({ value, total }: { value: number; total: number }) 
 
 // ---------- Empty state ----------
 
+/** `note` replaces the action button when there's nothing to do yet (and says why). */
 export function EmptyState({
   title,
   action,
   onPress,
+  note,
   icon: IconCmp,
 }: {
   title: string;
-  action: string;
-  onPress: () => void;
+  action?: string;
+  onPress?: () => void;
+  note?: string;
   icon: Icon;
 }) {
   return (
@@ -342,7 +345,8 @@ export function EmptyState({
         <IconCmp size={26} color={colors.text} strokeWidth={2} />
       </View>
       <Text style={[type.title, { textAlign: 'center' }]}>{title}</Text>
-      <Button label={action} onPress={onPress} style={{ alignSelf: 'stretch' }} />
+      {note ? <Text style={[type.bodySmall, { textAlign: 'center' }]}>{note}</Text> : null}
+      {action && onPress ? <Button label={action} onPress={onPress} style={{ alignSelf: 'stretch' }} /> : null}
     </Card>
   );
 }

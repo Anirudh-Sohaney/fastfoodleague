@@ -2,7 +2,7 @@ import MaskedViewLib from '@react-native-masked-view/masked-view';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useIsFocused } from 'expo-router';
 import type { LucideProps } from 'lucide-react-native';
-import { Zap } from 'lucide-react-native';
+import { Zap } from '@/components/icons';
 import { useCallback, useEffect, useRef, useState, type ComponentType, type ReactElement, type ReactNode } from 'react';
 import { StyleSheet, Text, View, type LayoutChangeEvent, type StyleProp, type TextStyle } from 'react-native';
 import Animated, {
@@ -88,32 +88,53 @@ function makeEmbers(count: number, burst: boolean): EmberSpec[] {
   }));
 }
 
-/** Loops run only while the screen is focused and Reduce Motion is off. */
-function useLoopsActive() {
+/** Loops run only while the screen is focused, Reduce Motion is off and the caller allows it. */
+function useLoopsActive(play = true) {
   const reduce = useReducedMotion();
   const focused = useIsFocused();
-  return { reduce, active: focused && !reduce };
+  return { reduce, active: focused && !reduce && play };
 }
 
 /**
  * The POWER DAY headline on fire: a gradient shimmer masked by the letters,
  * embers rising behind them, and a one-time reveal (spring, shake, burst).
  * Pass the exact text style the static version used; layout doesn't change.
+ *
+ * `intro={false}` skips the reveal (for screens that run their own entrance);
+ * `play={false}` holds every loop until the caller is ready.
  */
-export function PowerDayText({ style, label = 'POWER DAY' }: { style: StyleProp<TextStyle>; label?: string }) {
-  const { reduce, active } = useLoopsActive();
+export function PowerDayText({
+  style,
+  label = 'POWER DAY',
+  intro: withIntro = true,
+  play = true,
+  restMs = SWEEP_REST_MS,
+}: {
+  style: StyleProp<TextStyle>;
+  label?: string;
+  intro?: boolean;
+  play?: boolean;
+  restMs?: number;
+}) {
+  const { reduce, active } = useLoopsActive(play);
   const [size, setSize] = useState({ w: 0, h: 0 });
-  const [loopEmbers] = useState(() => makeEmbers(LOOP_EMBERS, false));
-  const [burstEmbers] = useState(() => makeEmbers(BURST_EMBERS, true));
-  const [burstDone, setBurstDone] = useState(false);
-  const burstEnd = BURST_AT + Math.max(...burstEmbers.map((e) => e.delay + e.duration));
+  const [loopEmbers] = useState(() => reduce ? [] : makeEmbers(LOOP_EMBERS, false));
+  const [burst] = useState(() => {
+    if (reduce || !withIntro) return null;
+    const embers = makeEmbers(BURST_EMBERS, true);
+    const end = BURST_AT + Math.max(...embers.map((e) => e.delay + e.duration));
+    return { embers, end };
+  });
+  const burstEnd = burst?.end ?? REVEAL_MS;
+  const [burstDone, setBurstDone] = useState(!burst);
   const ready = size.w > 0;
   const width = size.w;
 
   const sweep = useSharedValue(reduce ? 0.5 : 0);
-  const scale = useSharedValue(reduce ? 1 : 1.4);
+  const scale = useSharedValue(reduce || !withIntro ? 1 : 1.4);
   // One pausable clock drives the reveal and all 16 one-shot particles.
-  const reveal = useSharedValue(0);
+  // Without an intro it starts at the end, so nothing replays and loops start at once.
+  const reveal = useSharedValue(burst ? 0 : REVEAL_MS);
   const intro = useDerivedValue(() => Math.min(reveal.value, REVEAL_MS));
   const mounted = useRef(false);
   useEffect(() => {
@@ -127,11 +148,11 @@ export function PowerDayText({ style, label = 'POWER DAY' }: { style: StyleProp<
   // Keep elapsed time on blur, so returning resumes rather than replays the reveal.
   useEffect(() => {
     if (!active || !ready || burstDone) return;
-    const remaining = Math.max(0, burstEnd - reveal.value);
-    scale.value = withSpring(1, { damping: 11, stiffness: 180, mass: 0.8 });
-    reveal.value = withTiming(burstEnd, { duration: remaining, easing: Easing.linear }, (finished) => {
+    const remaining = Math.max(0, burstEnd - reveal.get());
+    scale.set(withSpring(1, { damping: 11, stiffness: 180, mass: 0.8 }));
+    reveal.set(withTiming(burstEnd, { duration: remaining, easing: Easing.linear }, (finished) => {
       if (finished) scheduleOnRN(finishBurst);
-    });
+    }));
     return () => {
       cancelAnimation(scale);
       cancelAnimation(reveal);
@@ -141,18 +162,13 @@ export function PowerDayText({ style, label = 'POWER DAY' }: { style: StyleProp<
   // Shimmer loop: starts after the reveal, pauses off screen.
   useEffect(() => {
     if (!active || !ready) return;
-    const wait = Math.max(0, REVEAL_MS - reveal.value);
-    sweep.value = 0;
-    sweep.value = withDelay(
-      wait,
-      withRepeat(
-        withDelay(SWEEP_REST_MS, withTiming(1, { duration: SWEEP_MS, easing: Easing.linear })),
-        -1,
-        false,
-      ),
-    );
+    const wait = burst ? Math.max(0, REVEAL_MS - reveal.get()) : 0;
+    const pass = withTiming(1, { duration: SWEEP_MS, easing: Easing.linear });
+    const loop = withRepeat(restMs ? withDelay(restMs, pass) : pass, -1, false);
+    sweep.set(0);
+    sweep.set(wait ? withDelay(wait, loop) : loop);
     return () => cancelAnimation(sweep);
-  }, [active, ready, sweep, reveal]);
+  }, [active, ready, sweep, reveal, burst, restMs]);
 
   const textStyle = useAnimatedStyle(() => ({
     opacity: reduce ? 1 : TIMING_EASING(Math.min(intro.value / 200, 1)),
@@ -172,9 +188,9 @@ export function PowerDayText({ style, label = 'POWER DAY' }: { style: StyleProp<
       {!reduce && size.w > 0 ? (
         <View pointerEvents="none" style={StyleSheet.absoluteFill}>
           {loopEmbers.map((e, i) => (
-            <Ember key={`l${i}`} spec={e} width={size.w} height={size.h} active={active} reveal={reveal} />
+            <Ember key={`l${i}`} spec={e} width={size.w} height={size.h} active={active} reveal={burst ? reveal : undefined} />
           ))}
-          {!burstDone ? burstEmbers.map((e, i) => (
+          {!burstDone && burst ? burst.embers.map((e, i) => (
             <BurstEmber key={`b${i}`} spec={e} width={size.w} height={size.h} elapsed={reveal} />
           )) : null}
         </View>
@@ -222,22 +238,18 @@ function Ember({
   width: number;
   height: number;
   active: boolean;
-  reveal: SharedValue<number>;
+  reveal?: SharedValue<number>;
 }) {
   const p = useSharedValue(0);
   const { delay, duration, rise, drift } = spec;
   useEffect(() => {
-    if (!active) {
-      cancelAnimation(p);
-      p.value = 0;
-      return;
-    }
-    const wait = Math.max(0, REVEAL_MS - reveal.value) + delay;
-    p.value = 0;
-    p.value = withDelay(
-      wait,
+    p.set(0);
+    if (!active) return;
+    const wait = reveal ? Math.max(0, REVEAL_MS - reveal.get()) : 0;
+    p.set(withDelay(
+      wait + delay,
       withRepeat(withTiming(1, { duration, easing: Easing.out(Easing.quad) }), -1, false),
-    );
+    ));
     return () => cancelAnimation(p);
   }, [active, p, delay, duration, reveal]);
   const style = useAnimatedStyle(() => emberStyle(p.value, rise, drift));
@@ -294,20 +306,24 @@ function Dot({
   );
 }
 
-/** The ⚡ next to the multiplier: a slow 1 → 1.15 → 1 pulse every 2 s. */
-export function PowerBolt(props: LucideProps) {
-  const { active } = useLoopsActive();
+/** The ⚡ next to the multiplier: a slow 1 → peak → 1 pulse, one per period. */
+export function PowerBolt({
+  play = true,
+  peak = 1.15,
+  periodMs = 2000,
+  ...props
+}: LucideProps & { play?: boolean; peak?: number; periodMs?: number }) {
+  const { active } = useLoopsActive(play);
   const s = useSharedValue(1);
   useEffect(() => {
     if (!active) {
-      cancelAnimation(s);
-      s.value = 1;
+      s.set(1);
       return;
     }
-    const half = { duration: 1000, easing: Easing.inOut(Easing.ease) };
-    s.value = withRepeat(withSequence(withTiming(1.15, half), withTiming(1, half)), -1, false);
+    const half = { duration: periodMs / 2, easing: Easing.inOut(Easing.ease) };
+    s.set(withRepeat(withSequence(withTiming(peak, half), withTiming(1, half)), -1, false));
     return () => cancelAnimation(s);
-  }, [active, s]);
+  }, [active, s, peak, periodMs]);
   const style = useAnimatedStyle(() => ({ transform: [{ scale: s.value }] }));
   return (
     <Animated.View style={style}>

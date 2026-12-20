@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { Check } from 'lucide-react-native';
+import { Check } from '@/components/icons';
 import { useEffect, useState } from 'react';
 import {
   AccessibilityInfo,
@@ -8,6 +8,7 @@ import {
   Image,
   KeyboardAvoidingView,
   LayoutAnimation,
+  Linking,
   Platform,
   ScrollView,
   StyleSheet,
@@ -22,6 +23,9 @@ import { Reveal } from '@/components/SplashReveal';
 import { STICKER, StickerButton } from '@/components/Sticker';
 import { Press } from '@/components/ui';
 import { useStore } from '@/data/store';
+import { sendCode } from '@/lib/auth';
+import { supabaseConfigured } from '@/lib/supabase';
+import { PRIVACY_URL, TERMS_URL } from '@/lib/links';
 import { colors, fonts, radius, space } from '@/theme/tokens';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -31,6 +35,8 @@ const MODES: { key: Mode; label: string }[] = [
   { key: 'signin', label: 'Sign in' },
   { key: 'signup', label: 'Sign up' },
 ];
+
+let resumedThisLaunch = false;
 
 const EASE_OUT = Easing.bezier(0.16, 1, 0.3, 1);
 
@@ -47,40 +53,85 @@ const FORM_SWAP_REDUCED = {
   delete: { type: LayoutAnimation.Types.easeOut, property: LayoutAnimation.Properties.opacity, duration: 120 },
 };
 
+// Mock: the first name Apple or Google would hand back for a new account.
+const MOCK_PROVIDER_NAME = 'Riley';
+
 export default function Welcome() {
   const insets = useSafeAreaInsets();
-  const { signIn } = useStore();
+  const { signIn, auth } = useStore();
   const [mode, setMode] = useState<Mode>('signup');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [sending, setSending] = useState(false);
+  const [emailError, setEmailError] = useState<string | null>(null);
+
+  // Signed in with Supabase but sign-up never finished (app closed mid-way): on launch, pick up
+  // where it stopped. Once per launch, so backing out to here isn't undone.
+  useEffect(() => {
+    if (!auth.resume || !auth.needsProfile || resumedThisLaunch) return;
+    resumedThisLaunch = true;
+    router.push(auth.needsProfile === 'email' ? '/birth-year' : '/username');
+  }, [auth.resume, auth.needsProfile]);
   const reduceMotion = useReduceMotion();
 
   const switchMode = (next: Mode) => {
     if (next === mode) return;
     LayoutAnimation.configureNext(reduceMotion ? FORM_SWAP_REDUCED : FORM_SWAP);
     setMode(next);
+    setEmailError(null);
   };
 
   const signup = mode === 'signup';
   const emailOk = EMAIL.test(email.trim());
-  const ready = emailOk && (!signup || name.trim().length > 0);
+  const ready = emailOk && (!signup || name.trim().length > 0) && !sending;
   const cta = signup ? 'Sign up' : 'Sign in';
 
-  // TODO(auth): supabase.auth.signInWithOtp here; /email handles the code step.
-  const submit = () => router.push({ pathname: '/email', params: { email: email.trim(), name: name.trim(), mode } });
-  // TODO(auth): wire Apple / Google through Supabase Auth. Both skip the email code step.
-  const social = () => router.push('/birth-year');
+  // Sends the 6-digit code here so a problem (no account, too many tries) shows on this screen;
+  // /email handles the code step.
+  const submit = async () => {
+    const address = email.trim().toLowerCase();
+    const next = { pathname: '/email' as const, params: { email: address, name: name.trim(), mode } };
+    if (!supabaseConfigured) return router.push(next);
+    setSending(true);
+    setEmailError(null);
+    const res = await sendCode(address, mode, name.trim());
+    setSending(false);
+    if (res.ok) router.push(next);
+    else setEmailError(res.message);
+  };
+  // Apple and Google ask for nothing beyond their own sheet: Google's account picker, or
+  // the Apple ID prompt. No email code and no birth year; the name comes from the account.
+  // TODO(auth): expo-apple-authentication / Google Sign-In, then supabase.auth.signInWithIdToken.
+  // A new account goes on to pick a username; an existing one goes straight in, whichever
+  // tab (Sign in / Sign up) the user tapped from.
+  const social = () => {
+    // TODO(auth): needs a development build plus Apple and Google keys in the Supabase dashboard.
+    if (supabaseConfigured) {
+      setEmailError('Apple and Google sign-in aren’t ready yet. Use your email for now.');
+      return;
+    }
+    if (signup) router.push({ pathname: '/username', params: { name: MOCK_PROVIDER_NAME } });
+    else signIn({ firstName: 'Alex', username: 'alexeats', birthYear: null });
+  };
 
   return (
     <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Reveal order={0} style={[styles.bar, { paddingTop: insets.top + space.sm }]}>
         <View style={styles.side} />
         <ModeSwitch mode={mode} onChange={switchMode} reduceMotion={reduceMotion} />
-        {/* DEV ONLY: skips sign-up with the seeded test account. Stripped from release builds by __DEV__. */}
+        {/* DEV ONLY, stripped from release builds by __DEV__. Sign in: the seeded test account.
+            Sign up: a brand-new empty account, which starts on the invite screen. */}
         {__DEV__ ? (
           <Press
-            onPress={() => signIn({ firstName: 'Alex', username: 'alexeats', birthYear: 2007 })}
-            accessibilityLabel="Skip login (dev)"
+            onPress={() =>
+              signup
+                ? signIn(
+                    { firstName: name.trim() || 'Riley', username: 'newplayer', birthYear: 2007 },
+                    { isNew: true },
+                  )
+                : signIn({ firstName: 'Alex', username: 'alexeats', birthYear: 2007 })
+            }
+            accessibilityLabel={signup ? 'Skip sign-up (dev)' : 'Skip login (dev)'}
             style={[styles.side, styles.skip]}
           >
             <Text style={styles.skipText}>Skip</Text>
@@ -125,7 +176,12 @@ export default function Welcome() {
             sticker
             value={email}
             trailing={emailOk ? <Ok /> : null}
-            onChangeText={setEmail}
+            onChangeText={(t) => {
+              setEmail(t);
+              setEmailError(null);
+            }}
+            hint={emailError}
+            error={!!emailError}
             keyboardType="email-address"
             autoCapitalize="none"
             autoCorrect={false}
@@ -138,7 +194,7 @@ export default function Welcome() {
         </Reveal>
 
         <Reveal order={3}>
-          <StickerButton label={cta} disabled={!ready} onPress={submit} />
+          <StickerButton label={sending ? 'Sending code…' : cta} disabled={!ready} onPress={submit} />
         </Reveal>
 
         <Reveal order={4} style={{ gap: space.md }}>
@@ -162,6 +218,20 @@ export default function Welcome() {
             fg={colors.surface}
             style={{ marginTop: space.sm }}
           />
+        </Reveal>
+
+        <Reveal order={5}>
+          <Text style={styles.legal}>
+            By continuing you agree to our{' '}
+            <Text style={styles.link} accessibilityRole="link" onPress={() => Linking.openURL(TERMS_URL)}>
+              Terms
+            </Text>{' '}
+            and{' '}
+            <Text style={styles.link} accessibilityRole="link" onPress={() => Linking.openURL(PRIVACY_URL)}>
+              Privacy Policy
+            </Text>
+            .
+          </Text>
         </Reveal>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -336,6 +406,8 @@ const styles = StyleSheet.create({
   or: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginBottom: space.xs },
   rule: { flex: 1, height: STICKER.border, backgroundColor: colors.text, borderRadius: 1 },
   orText: { fontFamily: fonts.medium, fontSize: 14, color: colors.text },
+  legal: { fontFamily: fonts.regular, fontSize: 12, lineHeight: 18, color: colors.textMuted, textAlign: 'center', marginTop: space.lg },
+  link: { fontFamily: fonts.medium, color: colors.text, textDecorationLine: 'underline' },
   ok: {
     width: 24,
     height: 24,

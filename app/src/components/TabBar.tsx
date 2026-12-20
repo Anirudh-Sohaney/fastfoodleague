@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import type { BottomTabBarProps } from 'expo-router/build/layouts/Tabs';
-import { Camera, Flame, Swords, Trophy, User } from 'lucide-react-native';
+import { Camera, Flame, Swords, Trophy, User } from '@/components/icons';
 import { useEffect, useState } from 'react';
 import { Animated, Easing, Platform, StyleSheet, Text, View } from 'react-native';
 import { useReducedMotion } from '@/hooks/useReducedMotion';

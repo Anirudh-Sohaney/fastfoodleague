@@ -1,16 +1,18 @@
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { router } from 'expo-router';
-import { TrendingUp, X, Zap, ZapOff } from 'lucide-react-native';
+import { TrendingUp, X, Zap, ZapOff } from '@/components/icons';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PaperReceipt, ReceiptCard } from '@/components/Receipt';
 import { Button, IconButton, Press } from '@/components/ui';
 import { quoteReceipt, sampleParsedReceipt } from '@/data/mockServer';
-import { ME_ID, useGameplayStore } from '@/data/store';
+import { VISIT_CAP_LABEL } from '@/data/rules';
+import { ME_ID, useGameplayStore, useStore } from '@/data/store';
 import type { ParsedReceipt, ReceiptQuote } from '@/data/types';
 import { money } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
+import { syncReminder } from '@/lib/reminder';
 import { colors, floatingShadow, fonts, radius, space, type } from '@/theme/tokens';
 
 type Phase = 'aim' | 'reading' | 'confirm' | 'failed';
@@ -22,6 +24,7 @@ export default function Log() {
   const frameH = Math.min(470, winH - insets.top - insets.bottom - 280);
   const frameW = Math.round(frameH * 0.6);
   const store = useGameplayStore();
+  const { reminder } = useStore();
   const [permission, requestPermission] = useCameraPermissions();
   const [torch, setTorch] = useState(false);
   const [phase, setPhase] = useState<Phase>('aim');
@@ -62,6 +65,8 @@ export default function Log() {
     if (!receipt || !quote) return;
     haptic.success();
     store.logReceipt(receipt, quote);
+    // The PRD's moment for the notification prompt: right after a logged run.
+    syncReminder(reminder, true);
     router.dismissTo('/feed');
   };
 
@@ -155,7 +160,8 @@ function useSlideUp() {
   return y;
 }
 
-function useCountUp(target: number) {
+/** Keep frame-by-frame number updates inside the text, away from the receipt and actions. */
+function ReceiptPoints({ target }: { target: number }) {
   const v = useState(() => new Animated.Value(0))[0];
   const [n, setN] = useState(0);
   useEffect(() => {
@@ -163,7 +169,7 @@ function useCountUp(target: number) {
     Animated.timing(v, { toValue: target, duration: 500, delay: 200, useNativeDriver: false }).start();
     return () => v.removeListener(id);
   }, [target, v]);
-  return n;
+  return <Text style={styles.pointsValue}>+{n} pts</Text>;
 }
 
 function ConfirmSheet({
@@ -181,7 +187,6 @@ function ConfirmSheet({
 }) {
   const store = useGameplayStore();
   const y = useSlideUp();
-  const shown = useCountUp(quote.points);
 
   const passLine = useMemo(() => {
     if (quote.points === 0) return null;
@@ -195,10 +200,13 @@ function ConfirmSheet({
     return `Passes ${passed[0].firstName} for #${newRank}`;
   }, [quote.points, store.profiles]);
 
-  const breakdown =
-    quote.multiplier === 1
+  const capped = quote.countedCents < receipt.totalCents;
+  const boost = quote.multiplier > 1 ? 'Power Day' : 'after a rivalry loss';
+  const breakdown = capped
+    ? `${money(receipt.totalCents)} order · only ${VISIT_CAP_LABEL} counts${quote.multiplier === 1 ? '' : ` · × ${quote.multiplier} ${boost}`}`
+    : quote.multiplier === 1
       ? `1 point per dollar on a ${money(receipt.totalCents)} order`
-      : `${money(receipt.totalCents)} × ${quote.multiplier} ${quote.multiplier > 1 ? 'Power Day' : 'after a rivalry loss'}`;
+      : `${money(receipt.totalCents)} × ${quote.multiplier} ${boost}`;
 
   return (
     <Animated.View style={[styles.sheet, { paddingBottom: bottomInset + space.lg, transform: [{ translateY: y }] }]}>
@@ -208,7 +216,7 @@ function ConfirmSheet({
       <ReceiptCard receipt={receipt} />
 
       <View style={styles.points} accessible accessibilityLabel={`Plus ${quote.points} points. ${breakdown}`}>
-        <Text style={styles.pointsValue}>+{shown} pts</Text>
+        <ReceiptPoints target={quote.points} />
         <Text style={styles.pointsWhy}>{breakdown}</Text>
         {passLine ? (
           <View style={styles.passRow}>

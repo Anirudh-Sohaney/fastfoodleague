@@ -4,6 +4,8 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Field } from '@/components/Field';
 import { StackScreen } from '@/components/StackScreen';
 import { Button } from '@/components/ui';
+import { deleteAccount } from '@/lib/auth';
+import { supabase, supabaseConfigured } from '@/lib/supabase';
 import { colors, space, type } from '@/theme/tokens';
 
 const MIN_AGE = 13;
@@ -40,7 +42,15 @@ export default function BirthYear() {
           disabled={!valid}
           onPress={() => {
             // Born this year minus 13 could still be 12; only clearly-old-enough years pass.
-            if (thisYear - n - 1 < MIN_AGE) setBlocked(true);
+            if (thisYear - n - 1 < MIN_AGE) {
+              setBlocked(true);
+              // Don't keep an under-13's email: remove the account the code step just created.
+              if (supabaseConfigured) {
+                supabase.auth.getSession().then(({ data }) => {
+                  if (data.session) deleteAccount().catch(() => {});
+                });
+              }
+            }
             else router.push({ pathname: '/username', params: { birthYear: year, name: name ?? '' } });
           }}
         />

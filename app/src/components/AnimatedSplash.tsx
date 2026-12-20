@@ -37,6 +37,10 @@ const LOGO: ImageSourcePropType[] = [
   require('../../assets/splash/logo-food.png'),
   require('../../assets/splash/logo-league.png'),
 ];
+/** Everything the splash draws. In development Metro serves these over Wi-Fi on first use, so load them
+ * before the animation starts or the logo lines pop in late. Release builds bundle them, so this is instant. */
+export const SPLASH_IMAGES = [...LOGO, ...FAN];
+
 const LOGO_W = 280;
 const LOGO_H = Math.round((LOGO_W * 706) / 900);
 

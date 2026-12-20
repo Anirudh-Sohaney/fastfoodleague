@@ -8,3 +8,8 @@ android/
 .env*.local
 .DS_Store
 expo-env.d.ts
+.env
+.env.local
+.supabase-db-password
+.resend-key
+.resend-smtp-key

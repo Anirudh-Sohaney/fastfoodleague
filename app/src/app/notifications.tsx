@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { BellOff } from 'lucide-react-native';
+import { BellOff } from '@/components/icons';
 import { Fragment, useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { StackScreen } from '@/components/StackScreen';
@@ -12,7 +12,8 @@ import { colors, fonts, space, type } from '@/theme/tokens';
 export default function Notifications() {
   const store = useStore();
   // Keep the unread dots visible for this visit, then mark everything read.
-  const [snapshot] = useState(store.notifications);
+  const [unread] = useState(() => new Set(store.notifications.filter((n) => !n.read).map((n) => n.id)));
+  const snapshot = store.notifications;
   useEffect(() => {
     store.markNotificationsRead();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -22,7 +23,8 @@ export default function Notifications() {
   const earlier = snapshot.filter((n) => dayLabel(n.createdAt) !== 'Today');
 
   const open = (n: Notification) => {
-    if (n.kind === 'rivalry') router.navigate('/rivals');
+    if (n.kind === 'logged') router.navigate('/feed');
+    else if (n.kind === 'rivalry') router.navigate('/rivals');
     else if (n.kind === 'friend_request') router.push('/friends');
     else router.push({ pathname: '/friend/[id]', params: { id: n.userId } });
   };
@@ -35,6 +37,7 @@ export default function Notifications() {
           {items.map((n, i) => {
             const who = store.profile(n.userId);
             if (!who) return null;
+            const name = n.kind === 'logged' ? 'You' : store.nameOf(who);
             return (
               <Fragment key={n.id}>
                 {i > 0 ? <Divider inset={72} /> : null}
@@ -42,14 +45,14 @@ export default function Notifications() {
                   onPress={() => open(n)}
                   scaleTo={0.99}
                   style={styles.row}
-                  accessibilityLabel={`${who.firstName} ${n.text}`}
+                  accessibilityLabel={`${name} ${n.text}`}
                 >
-                  <Avatar name={who.firstName} tone={who.avatarTone} size={40} />
+                  <Avatar name={name} tone={who.avatarTone} size={40} />
                   <Text style={[type.body, { flex: 1, color: colors.textMuted }]}>
-                    <Text style={{ fontFamily: fonts.medium, color: colors.text }}>{who.firstName}</Text> {n.text}
+                    <Text style={{ fontFamily: fonts.medium, color: colors.text }}>{name}</Text> {n.text}
                   </Text>
                   <Text style={[type.bodySmall, { fontVariant: ['tabular-nums'] }]}>{time(n.createdAt)}</Text>
-                  {!n.read ? <View style={styles.unread} /> : null}
+                  {unread.has(n.id) || !n.read ? <View style={styles.unread} /> : null}
                 </Press>
               </Fragment>
             );

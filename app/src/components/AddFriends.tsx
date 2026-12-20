@@ -1,18 +1,22 @@
 import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
-import { Check, Copy, Search, Share2, UserPlus, X } from 'lucide-react-native';
+import { Check, Copy, Search, Share2, UserPlus, X } from '@/components/icons';
 import { Fragment, useState } from 'react';
 import { Share, StyleSheet, Text, View } from 'react-native';
-import { Field } from '@/components/Field';
-import { TornEdge } from '@/components/Receipt';
-import { StackScreen } from '@/components/StackScreen';
-import { Avatar, Card, Divider, Press, SectionLabel } from '@/components/ui';
+import { Field } from './Field';
+import { TornEdge } from './Receipt';
+import { StackScreen } from './StackScreen';
+import { Avatar, Button, Card, Divider, Press, SectionLabel } from './ui';
 import { useGameplayStore } from '@/data/store';
 import type { Profile } from '@/data/types';
 import { haptic } from '@/lib/haptics';
 import { colors, fonts, radius, space, type } from '@/theme/tokens';
 
-export default function Friends() {
+/**
+ * Invite link plus username search. Also the first screen a new account sees
+ * (`onboarding`): no back button, and Done / Skip for now leads to the feed.
+ */
+export function AddFriends({ onboarding = false }: { onboarding?: boolean }) {
   const store = useGameplayStore();
   const [q, setQ] = useState('');
   const [copied, setCopied] = useState(false);
@@ -25,16 +29,38 @@ export default function Friends() {
       )
     : store.strangers.filter((p) => !store.incomingRequests.some((r) => r.id === p.id));
 
-  const share = () => Share.share({ message: `Join my Fast Food League. https://${link}` });
+  const share = async () => {
+    const r = await Share.share({ message: `Join my Fast Food League. https://${link}` });
+    if (r.action === Share.sharedAction) store.markInviteSent();
+  };
   const copy = async () => {
     await Clipboard.setStringAsync(`https://${link}`);
+    store.markInviteSent();
     haptic.success();
     setCopied(true);
     setTimeout(() => setCopied(false), 1600);
   };
 
   return (
-    <StackScreen title="Add friends">
+    <StackScreen
+      title={onboarding ? 'Bring your crew' : 'Add friends'}
+      back={!onboarding}
+      footer={
+        onboarding ? (
+          <Button
+            label={store.invitesSent > 0 || store.sentRequests.length > 0 ? 'Done' : 'Skip for now'}
+            variant={store.invitesSent > 0 || store.sentRequests.length > 0 ? 'primary' : 'soft'}
+            onPress={store.finishOnboarding}
+          />
+        ) : undefined
+      }
+    >
+      {onboarding ? (
+        <Text style={[type.body, styles.intro]}>
+          The Hall of Shame is just you and your friends. Send them your link. Until they join, you’re ranked
+          against everyone on the app.
+        </Text>
+      ) : null}
       <View style={styles.invite}>
         <View style={styles.inviteBody}>
           <Text style={styles.link} selectable numberOfLines={1} ellipsizeMode="middle">
@@ -200,6 +226,7 @@ function PersonRow({
 }
 
 const styles = StyleSheet.create({
+  intro: { marginBottom: space.xl },
   invite: {},
   inviteBody: {
     backgroundColor: colors.surface,

@@ -1,33 +1,70 @@
-import { router } from 'expo-router';
-import { Bell, UserPlus } from 'lucide-react-native';
-import { memo, useCallback, useMemo, useState } from 'react';
-import { FlatList, StyleSheet, Text, View, type ListRenderItem } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
+import { memo, useCallback, useState } from 'react';
+import { BackHandler, FlatList, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import Animated, { FadeInDown, SlideOutDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { BlockFace, BlockMap } from '@/components/BlockMap';
+import { Bell, ChevronLeft, ChevronRight, List, Moon, Sun, Trophy, UserPlus } from '@/components/icons';
 import { ReportBlockSheet } from '@/components/ReportBlockSheet';
 import { useTabClearance } from '@/components/Screen';
-import { Avatar, EmptyState, IconButton, PointsChip, Press, ScreenTitle, SplitBar } from '@/components/ui';
+import { BlockTitle } from '@/components/TabTitles';
+import { Button, EmptyState, IconButton, Press } from '@/components/ui';
 import { POWER_DAY } from '@/data/rules';
 import { ME_ID, useGameplayStore, useStore } from '@/data/store';
-import type { FeedPost, Profile } from '@/data/types';
-import { ago, daysLeft, time } from '@/lib/format';
+import type { FeedPost } from '@/data/types';
+import { dayLabel, time } from '@/lib/format';
+import { chainKey, chainName } from '@/lib/chains';
 import { haptic } from '@/lib/haptics';
-import { colors, fonts, outline, radius, space, type } from '@/theme/tokens';
+import { blockColors, colors, fonts, outline, radius, space, type } from '@/theme/tokens';
 
 const postKey = (post: FeedPost) => post.id;
-const CARD_RADIUS = 32;
-const TILE = 104;
-
-function PostGap() {
-  return <View style={{ height: space.md }} />;
-}
 
 export default function Feed() {
   const store = useGameplayStore();
   const insets = useSafeAreaInsets();
   const clearance = useTabClearance();
+  const { width, height } = useWindowDimensions();
+  const mapWidth = Math.min(width, 520);
+  const compact = width < 390;
+  const [night, setNight] = useState(false);
+  const [all, setAll] = useState(false);
+  const [selection, setSelection] = useState<string>();
+  // Tapping open ground on the map closes the visits popup until a shop is tapped again.
+  const [dismissed, setDismissed] = useState(false);
+  const select = useCallback((chain: string) => {
+    setSelection(chain);
+    setDismissed(false);
+  }, []);
+  const dismiss = useCallback(() => setDismissed(true), []);
   const [menu, setMenu] = useState<{ userId: string; postId: string } | null>(null);
   const noFriends = store.friends.length === 0;
-  const posts = useMemo(() => (noFriends ? [] : store.feed), [noFriends, store.feed]);
+  const { stops, feed: posts } = store;
+  const latest = posts.find((post) => post.kind === 'logged');
+  const selected = Math.max(
+    0,
+    stops.findIndex((stop) =>
+      selection ? stop.chain === selection : latest !== undefined && chainKey(stop.chain) === chainKey(latest.chain),
+    ),
+  );
+  // UI floats over the full-screen map. The camera centers shops between the toolbar and the card.
+  const toolbarBottom = insets.top + 64;
+  const cardMax = Math.min(320, height * 0.36);
+  const current = dismissed ? undefined : stops[selected];
+  const activity = all || !current;
+  // Popup closed on the map: hide the card until a shop is tapped again.
+  const hidden = dismissed && !all && stops.length > 0;
+  const step = (delta: number) => select(stops[(selected + delta + stops.length) % stops.length].chain);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!all) return;
+      const back = BackHandler.addEventListener('hardwareBackPress', () => {
+        setAll(false);
+        return true;
+      });
+      return () => back.remove();
+    }, [all]),
+  );
 
   const openPostMenu = useCallback((post: FeedPost) => {
     const author = post.kind === 'rivalry_result' ? post.winnerId : post.userId;
@@ -39,53 +76,149 @@ export default function Feed() {
     });
   }, []);
 
-  const renderPost = useCallback<ListRenderItem<FeedPost>>(
-    ({ item }) => <PostCard post={item} onLongPress={openPostMenu} />,
-    [openPostMenu],
+  const backgroundColor = night ? blockColors.night : blockColors.day;
+  const rows = hidden ? [] : activity ? posts : current.visits;
+  const list = (
+    <FlatList<FeedPost>
+      key={all ? 'activity' : (current?.chain ?? 'block')}
+      style={[{ width: mapWidth }, all ? styles.fill : styles.cardList]}
+      contentContainerStyle={all ? { paddingBottom: clearance + space.lg } : undefined}
+      stickyHeaderIndices={all ? undefined : [0]}
+      data={rows}
+      keyExtractor={postKey}
+      showsVerticalScrollIndicator={false}
+      renderItem={({ item, index }) => (
+        <PostRow post={item} activity={activity} last={index === rows.length - 1} onLongPress={openPostMenu} />
+      )}
+      ListHeaderComponent={
+        <>
+          {!hidden && (rows.length > 0 || current) && (
+            <View style={[styles.panel, styles.panelTop]}>
+              <View style={styles.body} accessibilityLiveRegion="polite">
+                <Text style={type.label}>
+                  {activity
+                    ? 'LAST 7 DAYS'
+                    : rows.length
+                      ? `${rows.length} ${rows.length === 1 ? 'VISIT' : 'VISITS'} · 7D`
+                      : 'LAST 7 DAYS'}
+                  {!activity && stops.length > 1 ? ` · ${selected + 1}/${stops.length}` : ''}
+                </Text>
+                <Text style={type.title}>{activity ? 'All activity' : current.chain}</Text>
+              </View>
+              {!activity && stops.length > 1 && (
+                <>
+                  <Press style={styles.round} accessibilityLabel="Previous restaurant" onPress={() => step(-1)}>
+                    <ChevronLeft size={22} color={colors.text} />
+                  </Press>
+                  <Press style={styles.round} accessibilityLabel="Next restaurant" onPress={() => step(1)}>
+                    <ChevronRight size={22} color={colors.text} />
+                  </Press>
+                </>
+              )}
+            </View>
+          )}
+        </>
+      }
+      ListEmptyComponent={
+        hidden ? undefined : stops.length > 0 ? (
+          <View style={[styles.panel, styles.panelBottom]}>
+            <Text style={styles.quiet}>
+              {all ? 'No activity in the last seven days.' : 'No visits in the last seven days.'}
+            </Text>
+          </View>
+        ) : (
+          <View style={styles.empty}>
+            {noFriends ? (
+              <>
+                <EmptyState
+                  icon={UserPlus}
+                  title="Nobody’s eaten. Suspicious."
+                  action="Invite friends"
+                  onPress={() => router.push('/friends')}
+                />
+                <Button
+                  label="See who’s on the app"
+                  variant="soft"
+                  icon={Trophy}
+                  onPress={() => router.navigate('/board')}
+                />
+              </>
+            ) : (
+              <EmptyState icon={UserPlus} title="The block is quiet" note="Your friends’ visits will show up here." />
+            )}
+          </View>
+        )
+      }
+    />
   );
-
-  const rivalry = store.rivalries.find(
-    (r) => r.status === 'active' && (r.challengerId === ME_ID || r.opponentId === ME_ID),
-  );
-
   return (
-    <View style={styles.root}>
-      <FlatList<FeedPost>
-        style={styles.root}
-        contentContainerStyle={[
-          styles.content,
-          { paddingTop: insets.top + space.lg, paddingBottom: clearance + space.xxl },
-        ]}
-        data={posts}
-        keyExtractor={postKey}
-        renderItem={renderPost}
-        ItemSeparatorComponent={PostGap}
-        showsVerticalScrollIndicator={false}
-        ListHeaderComponent={
-          <>
-            <ScreenTitle
-              right={
-                <NotificationsButton />
-              }
-            >
-              Feed
-            </ScreenTitle>
-            {rivalry ? <RivalryStrip rivalryId={rivalry.id} /> : null}
-            <View style={{ height: space.md }} />
-          </>
-        }
-        ListEmptyComponent={
-          noFriends ? (
-            <EmptyState
-              icon={UserPlus}
-              title="Nobody’s eaten. Suspicious."
-              action="Invite friends"
-              onPress={() => router.push('/friends')}
-            />
-          ) : undefined
-        }
-      />
-
+    <View style={[styles.root, { backgroundColor, paddingTop: insets.top }]}>
+      {!all && (
+        <View style={StyleSheet.absoluteFill}>
+          <BlockMap
+            width={width}
+            height={height}
+            night={night}
+            stops={stops}
+            selected={dismissed ? -1 : selected}
+            focus={selected}
+            onSelect={select}
+            onDismiss={dismiss}
+            coverTop={toolbarBottom}
+            coverBottom={clearance + cardMax / 2}
+          />
+        </View>
+      )}
+      <View style={[styles.toolbar, { width: mapWidth }, compact && styles.compactToolbar]}>
+        {all ? (
+          <Text
+            accessibilityRole="header"
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            style={[styles.title, compact && styles.compactTitle, night && styles.light]}
+          >
+            Activity
+          </Text>
+        ) : (
+          <BlockTitle night={night} />
+        )}
+        <Press
+          style={styles.round}
+          accessibilityLabel={night ? 'Switch to day' : 'Switch to night'}
+          onPress={() => setNight(!night)}
+        >
+          {night ? <Sun size={21} color={colors.text} /> : <Moon size={21} color={colors.text} />}
+        </Press>
+        {(stops.length > 0 || all) && (
+          <Press
+            style={!all && width < 440 ? styles.round : styles.toggle}
+            accessibilityLabel={all ? 'Back to map' : 'All activity'}
+            onPress={() => setAll(!all)}
+          >
+            {!all && width < 440 ? (
+              <List size={22} color={colors.text} />
+            ) : (
+              <Text style={styles.toggleText}>{all ? (width < 355 ? 'Map' : 'Back to map') : 'All activity'}</Text>
+            )}
+          </Press>
+        )}
+        <NotificationsButton />
+      </View>
+      {!all && <View style={styles.spacer} pointerEvents="none" />}
+      {/* On the map the card slides down when closed, and back up when a shop is tapped. */}
+      {all ? (
+        list
+      ) : (
+        !hidden && (
+          <Animated.View
+            entering={FadeInDown.duration(220)}
+            exiting={SlideOutDown.duration(260)}
+            style={[styles.card, { width: mapWidth, bottom: clearance + space.sm, maxHeight: cardMax }]}
+          >
+            {list}
+          </Animated.View>
+        )
+      )}
       <ReportBlockSheet userId={menu?.userId ?? null} postId={menu?.postId} onClose={() => setMenu(null)} />
     </View>
   );
@@ -93,147 +226,140 @@ export default function Feed() {
 
 function NotificationsButton() {
   const { notifications } = useStore();
-  return <IconButton icon={Bell} label="Notifications" onPress={() => router.push('/notifications')} badge={notifications.some((n) => !n.read)} />;
-}
-
-function RivalryStrip({ rivalryId }: { rivalryId: string }) {
-  const store = useGameplayStore();
-  const r = store.rivalries.find((x) => x.id === rivalryId)!;
-  const iAmChallenger = r.challengerId === ME_ID;
-  const them = store.profile(iAmChallenger ? r.opponentId : r.challengerId)!;
-  const mine = iAmChallenger ? r.challengerPoints : r.opponentPoints;
-  const theirs = iAmChallenger ? r.opponentPoints : r.challengerPoints;
-
   return (
-    <Press
-      onPress={() => router.navigate('/rivals')}
-      accessibilityLabel={`You ${mine}, ${them.firstName} ${theirs}, ${daysLeft(r.endsAt)}. Open rivals.`}
-      style={styles.strip}
-    >
-      <View style={styles.stripTop}>
-        <Text style={styles.stripTitle}>
-          You {mine} · {them.firstName} {theirs}
-        </Text>
-        <Text style={styles.stripMeta}>{daysLeft(r.endsAt)}</Text>
-      </View>
-      <SplitBar left={mine} right={theirs} track={colors.surface} />
-    </Press>
+    <IconButton
+      size={42}
+      fill={colors.surface}
+      icon={Bell}
+      label="Notifications"
+      onPress={() => router.push('/notifications')}
+      badge={notifications.some((n) => !n.read)}
+    />
   );
 }
 
-/**
- * One post per card: who on top, what happened as the headline, when underneath,
- * and a big squircle avatar on the right. Long-press opens Report / Block.
- */
-const PostCard = memo(function PostCard({
+const PostRow = memo(function PostRow({
   post,
+  activity,
+  last,
   onLongPress,
 }: {
   post: FeedPost;
+  activity: boolean;
+  last: boolean;
   onLongPress: (post: FeedPost) => void;
 }) {
   const store = useGameplayStore();
-  const authorId = post.kind === 'rivalry_result' ? post.winnerId : post.userId;
-  const author = store.profile(authorId);
+  const id = post.kind === 'rivalry_result' ? post.winnerId : post.userId;
+  const author = store.profile(id);
   if (!author) return null;
-  const name = authorId === ME_ID ? 'You' : author.firstName;
-  const open = () => authorId !== ME_ID && router.push({ pathname: '/friend/[id]', params: { id: authorId } });
-
-  let who: string;
-  let headline: string;
-  let detail: string | null = null;
-  let loser: Profile | undefined;
-  if (post.kind === 'logged') {
-    who = `${name} hit`;
-    headline = post.chain.replace(/-/g, '\u2011');
-  } else if (post.kind === 'badge') {
-    who = `${name} earned`;
-    headline = post.badgeName;
-    detail = `For ${post.reason}`;
-  } else {
-    loser = store.profile(post.loserId);
-    const loserName = post.loserId === ME_ID ? 'you' : (loser?.firstName ?? 'someone');
-    who = `${name} won a rivalry`;
-    headline = `Beat ${loserName} ${post.winnerPoints}\u2013${post.loserPoints}`;
-    detail = `${authorId === ME_ID ? 'You get' : `${name} gets`} a ${POWER_DAY.win}x Power Day`;
+  const name = id === ME_ID ? 'You' : author.firstName;
+  let headline = name;
+  let detail: string | undefined;
+  if (post.kind === 'logged' && activity) headline += ' · ' + chainName(post.chain);
+  if (post.kind === 'badge') {
+    headline += ' earned ' + post.badgeName;
+    detail = 'For ' + post.reason;
   }
-
+  if (post.kind === 'rivalry_result') {
+    const other = post.loserId === ME_ID ? 'you' : store.profile(post.loserId)?.firstName;
+    headline += ` beat ${other} ${post.winnerPoints}–${post.loserPoints}`;
+    detail = `${POWER_DAY.win}× Power Day`;
+  }
   return (
-    <Press
-      onPress={open}
-      onLongPress={() => onLongPress(post)}
-      delayLongPress={350}
-      haptics={false}
-      scaleTo={0.98}
-      style={styles.card}
-      accessibilityLabel={[who, headline, detail, ago(post.createdAt)].filter(Boolean).join('. ')}
-    >
-      <View style={styles.cardBody}>
-        <Text style={styles.who} numberOfLines={1}>
-          {who}
-        </Text>
-        <Text style={styles.headline} numberOfLines={3}>
-          {headline}
-        </Text>
-        {detail ? (
-          <Text style={styles.detail} numberOfLines={2}>
-            {detail}
+    <View style={[styles.panel, last && styles.panelBottom]}>
+      <Press
+        onPress={() => id !== ME_ID && router.push({ pathname: '/friend/[id]', params: { id } })}
+        onLongPress={() => onLongPress(post)}
+        delayLongPress={350}
+        haptics={false}
+        style={styles.row}
+      >
+        <BlockFace id={id} size={40} />
+        <View style={styles.body}>
+          <Text style={styles.name}>{headline}</Text>
+          {detail && <Text style={type.bodySmall}>{detail}</Text>}
+          <Text style={type.label}>
+            {dayLabel(post.createdAt)} · {time(post.createdAt)}
           </Text>
-        ) : null}
-        <View style={styles.meta}>
-          <Text style={styles.metaText}>
-            {ago(post.createdAt)} · {time(post.createdAt)}
+        </View>
+        {post.kind === 'logged' && (
+          <Text style={styles.points}>
+            +{post.points}
+            <Text style={styles.unit}> pts</Text>
           </Text>
-          {post.kind === 'logged' ? <PointsChip points={post.points} /> : null}
-        </View>
-      </View>
-      {post.kind === 'rivalry_result' && loser ? (
-        <View style={styles.pair} accessibilityElementsHidden importantForAccessibility="no">
-          <View style={styles.pairBack}>
-            <Avatar name={loser.firstName} tone={loser.avatarTone} size={68} round={24} outlined />
-          </View>
-          <View style={styles.pairFront}>
-            <Avatar name={author.firstName} tone={author.avatarTone} size={80} round={28} outlined />
-          </View>
-        </View>
-      ) : (
-        <Avatar name={author.firstName} tone={author.avatarTone} size={TILE} round={36} outlined />
-      )}
-    </Press>
+        )}
+      </Press>
+    </View>
   );
 });
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.bg },
-  content: { paddingHorizontal: space.screen },
-  strip: {
-    backgroundColor: colors.text,
-    borderRadius: radius.hero,
-    padding: space.xl,
-    gap: space.md,
-  },
-  stripTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  stripTitle: { ...type.bodyStrong, color: colors.surface, fontVariant: ['tabular-nums'] },
-  stripMeta: { ...type.bodySmall, color: colors.receiptRule },
-  card: {
+  root: { flex: 1, alignItems: 'center' },
+  spacer: { flex: 1 },
+  fill: { flex: 1 },
+  card: { position: 'absolute' },
+  cardList: { flexGrow: 0 },
+  toolbar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.lg,
-    minHeight: 160,
-    paddingVertical: space.xxl,
-    paddingLeft: space.xxl,
-    paddingRight: space.xl,
-    borderRadius: CARD_RADIUS,
-    backgroundColor: colors.surface,
-    ...outline,
+    paddingHorizontal: space.md,
+    gap: space.sm,
+    paddingVertical: space.xs,
+    minHeight: 64,
   },
-  cardBody: { flex: 1, gap: space.sm },
-  who: { fontFamily: fonts.medium, fontSize: 14, lineHeight: 18, color: colors.text },
-  headline: { fontFamily: fonts.heading, fontSize: 22, lineHeight: 27, letterSpacing: -0.5, color: colors.text },
-  detail: { ...type.bodySmall, color: colors.textMuted },
-  meta: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: space.xs },
-  metaText: { ...type.bodySmall, fontVariant: ['tabular-nums'] },
-  pair: { width: TILE, height: TILE },
-  pairBack: { position: 'absolute', top: 0, left: 0 },
-  pairFront: { position: 'absolute', right: 0, bottom: 0 },
+  compactToolbar: { paddingHorizontal: space.sm, gap: space.xs },
+  compactTitle: { fontSize: 21, letterSpacing: -1 },
+  title: { ...type.display, flex: 1, letterSpacing: -1.6 },
+  light: { color: colors.surface },
+  toggle: {
+    ...outline,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+    paddingHorizontal: space.sm,
+    minHeight: 44,
+    justifyContent: 'center',
+  },
+  toggleText: { ...type.chip, fontSize: 12 },
+  round: {
+    ...outline,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+    height: 44,
+    width: 44,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  panel: {
+    marginHorizontal: space.md,
+    paddingHorizontal: space.lg,
+    backgroundColor: colors.surface,
+    borderColor: colors.text,
+    borderLeftWidth: 2,
+    borderRightWidth: 2,
+  },
+  panelTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    borderTopWidth: 2,
+    borderTopLeftRadius: radius.hero,
+    borderTopRightRadius: radius.hero,
+    paddingVertical: space.md,
+  },
+  panelBottom: { borderBottomWidth: 3, borderBottomLeftRadius: radius.hero, borderBottomRightRadius: radius.hero },
+  quiet: { ...type.bodySmall, paddingBottom: space.lg },
+  empty: { marginTop: space.xs, marginHorizontal: space.md, gap: space.md },
+  row: {
+    flexDirection: 'row',
+    gap: space.md,
+    alignItems: 'center',
+    paddingVertical: space.md,
+    borderTopWidth: 1,
+    borderColor: colors.divider,
+  },
+  body: { flex: 1, gap: space.xs },
+  name: { ...type.bodyStrong, fontFamily: fonts.heading },
+  points: { ...type.title, color: colors.leaderText },
+  unit: { fontSize: 12 },
 });

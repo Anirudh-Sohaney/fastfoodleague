@@ -1,11 +1,12 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { Ellipsis, Swords } from 'lucide-react-native';
+import { Ellipsis, Swords } from '@/components/icons';
 import { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { ProfileHeader, StatStrip, StatTile } from '@/components/ProfileParts';
 import { ReportBlockSheet } from '@/components/ReportBlockSheet';
 import { StackScreen } from '@/components/StackScreen';
 import { Button, Card, IconButton, SplitBar } from '@/components/ui';
+import { rivalryLockText } from '@/data/rules';
 import { ME_ID, useGameplayStore } from '@/data/store';
 import { daysLeft, money } from '@/lib/format';
 import { space, type } from '@/theme/tokens';
@@ -29,6 +30,9 @@ export default function FriendProfile() {
   const wins = between.filter((r) => r.status === 'done' && r.winnerId === ME_ID).length;
   const losses = between.filter((r) => r.status === 'done' && r.winnerId === id).length;
   const live = between.find((r) => r.status === 'active' || r.status === 'pending');
+  const lock = store.rivalryLock;
+  const lockRival = lock && lock.reason !== 'cooldown' ? store.profile(lock.rivalId) : undefined;
+  const lockName = lockRival ? store.nameOf(lockRival) : undefined;
 
   if (!person) {
     return (
@@ -47,7 +51,10 @@ export default function FriendProfile() {
         <IconButton icon={Ellipsis} label={`More options for ${person.firstName}`} onPress={() => setMenu(true)} />
       }
       footer={
-        live ? null : (
+        live ? null : lock ? (
+          // One rivalry at a time: say why there's no Challenge button.
+          <Text style={[type.bodySmall, { textAlign: 'center' }]}>{rivalryLockText(lock, lockName)}</Text>
+        ) : (
           <Button
             label={`Challenge ${person.firstName}`}
             icon={Swords}
@@ -97,6 +104,7 @@ export default function FriendProfile() {
         userId={menu ? person.id : null}
         onClose={() => setMenu(false)}
         onBlocked={() => router.back()}
+        onRemoved={() => router.back()}
       />
     </StackScreen>
   );

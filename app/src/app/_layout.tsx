@@ -9,21 +9,79 @@ import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { Image, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { AnimatedSplash } from '@/components/AnimatedSplash';
+import { AnimatedSplash, SPLASH_IMAGES } from '@/components/AnimatedSplash';
 import { SplashRevealContext } from '@/components/SplashReveal';
-import { StoreProvider, useGameplayStore } from '@/data/store';
+import { StoreProvider, useGameplayStore, useStore } from '@/data/store';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
+import { clearReminder, syncReminder } from '@/lib/reminder';
 import { colors } from '@/theme/tokens';
 
 export const unstable_settings = { anchor: '(tabs)' };
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
+/** Keeps the phone's scheduled daily reminder in step with the setting. Never prompts. */
+function ReminderSync() {
+  const { session, reminder } = useStore();
+  const { enabled, hour, minute } = reminder;
+  useEffect(() => {
+    if (session.signedIn) syncReminder({ enabled, hour, minute });
+    else clearReminder();
+  }, [session.signedIn, enabled, hour, minute]);
+  return null;
+}
+
+/**
+ * The native splash is a plain bg-colored screen. Keep it up until the saved sign-in is checked and the
+ * screens underneath have mounted, then start the animated splash. Starting it earlier lets that mount
+ * work stall the JS-timed letter stagger, so letters pop in late or all at once.
+ */
+function SplashLayer({ onReveal, onDone }: { onReveal: () => void; onDone: () => void }) {
+  const { auth } = useGameplayStore();
+  const [start, setStart] = useState(false);
+  const [imagesReady, setImagesReady] = useState(false);
+  useEffect(() => {
+    let done = false;
+    const finish = () => {
+      if (!done) {
+        done = true;
+        setImagesReady(true);
+      }
+    };
+    // resolveAssetSource is native-only; on web the browser loads the images itself.
+    const resolve = typeof Image.resolveAssetSource === 'function' ? Image.resolveAssetSource : null;
+    const uris = resolve
+      ? SPLASH_IMAGES.map((src) => resolve(src)?.uri).filter((u): u is string => !!u)
+      : [];
+    Promise.all(uris.map((u) => (u.startsWith('http') ? Image.prefetch(u).catch(() => false) : true))).then(finish);
+    const cap = setTimeout(finish, 1500); // never hold the launch for slow Wi-Fi
+    return () => clearTimeout(cap);
+  }, []);
+
+  useEffect(() => {
+    if (!auth.ready || !imagesReady) return;
+    let second = 0;
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(() => {
+        SplashScreen.hideAsync().catch(() => {});
+        setStart(true);
+      });
+    });
+    return () => {
+      cancelAnimationFrame(first);
+      cancelAnimationFrame(second);
+    };
+  }, [auth.ready, imagesReady]);
+  return start ? <AnimatedSplash onReveal={onReveal} onDone={onDone} /> : null;
+}
+
 function RootStack() {
-  const { session } = useGameplayStore();
+  const { session, auth } = useGameplayStore();
   const reducedMotion = useReducedMotion();
+  // Wait (under the splash) until the saved sign-in is checked, so a signed-in user never sees Welcome flash.
+  if (!auth.ready) return null;
   return (
     <>
       <Stack screenOptions={{
@@ -36,6 +94,8 @@ function RootStack() {
         <Stack.Protected guard={false}>
           <Stack.Screen name="index" />
         </Stack.Protected>
+        {/* The email sign-in link lands here whether or not the user is signed in yet. */}
+        <Stack.Screen name="auth" options={{ animation: 'fade' }} />
         <Stack.Protected guard={!session.signedIn}>
           <Stack.Screen name="(auth)" options={{ animation: 'fade' }} />
         </Stack.Protected>
@@ -65,7 +125,7 @@ function RootStack() {
 }
 
 export default function RootLayout() {
-  const [loaded] = useFonts({
+  const [loaded, fontError] = useFonts({
     JetBrainsMono_400Regular,
     JetBrainsMono_500Medium,
     JetBrainsMono_700Bold,
@@ -78,12 +138,8 @@ export default function RootLayout() {
   const finishSplash = useCallback(() => setSplashDone(true), []);
   const reveal = useCallback(() => setRevealed(true), []);
 
-  // The native splash is a plain bg-colored screen; hand off to the animated one as soon as fonts are ready.
-  useEffect(() => {
-    if (loaded) SplashScreen.hideAsync().catch(() => {});
-  }, [loaded]);
-
-  if (!loaded) return null;
+  // A font that fails to load falls back to the system font rather than holding the splash forever.
+  if (!loaded && !fontError) return null;
 
   return (
     <SafeAreaProvider>
@@ -91,8 +147,9 @@ export default function RootLayout() {
         <SplashRevealContext.Provider value={revealed}>
           <View style={{ flex: 1, backgroundColor: colors.bg }}>
             <StatusBar style="dark" />
+            <ReminderSync />
             <RootStack />
-            {splashDone ? null : <AnimatedSplash onReveal={reveal} onDone={finishSplash} />}
+            {splashDone ? null : <SplashLayer onReveal={reveal} onDone={finishSplash} />}
           </View>
         </SplashRevealContext.Provider>
       </StoreProvider>
