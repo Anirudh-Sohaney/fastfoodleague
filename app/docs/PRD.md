@@ -55,7 +55,6 @@ Status as of December 20, 2026. Only unfinished work goes in "Remaining work"; r
 3. **Profile photos — waiting on AWS.** Decided December 20, 2026: AWS Rekognition moderates photos. `set-avatar` is already written for it.
    - Create the AWS account and an IAM user allowed only `rekognition:DetectModerationLabels`; add `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_REGION` as Edge Function secrets.
    - Deploy `set-avatar` (not deployed yet) and test a real upload on the device. Until then it refuses every photo (fails closed).
-   - Show friends' photos on the Rivals tab.
 
 **Before launch:**
 
