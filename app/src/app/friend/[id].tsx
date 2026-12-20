@@ -7,7 +7,7 @@ import { ReportBlockSheet } from '@/components/ReportBlockSheet';
 import { StackScreen } from '@/components/StackScreen';
 import { Button, Card, IconButton, SplitBar } from '@/components/ui';
 import { rivalryLockText } from '@/data/rules';
-import { ME_ID, useGameplayStore } from '@/data/store';
+import { useGameplayStore } from '@/data/store';
 import { daysLeft, money } from '@/lib/format';
 import { space, type } from '@/theme/tokens';
 
@@ -18,16 +18,17 @@ export default function FriendProfile() {
   const person = store.profiles.find((p) => p.id === id);
 
   const rank = useMemo(() => {
+    if (store.boards) return store.boards.friends.all.rows.find(p => p.id===id)?.rank ?? 0;
     const ranked = [...store.profiles].sort(
       (a, b) => b.totalPoints - a.totalPoints || a.reachedAt.localeCompare(b.reachedAt),
     );
     return ranked.findIndex((p) => p.id === id) + 1;
-  }, [store.profiles, id]);
+  }, [store.boards, store.profiles, id]);
 
   const between = store.rivalries.filter(
-    (r) => (r.challengerId === ME_ID && r.opponentId === id) || (r.opponentId === ME_ID && r.challengerId === id),
+    (r) => (r.challengerId === store.me.id && r.opponentId === id) || (r.opponentId === store.me.id && r.challengerId === id),
   );
-  const wins = between.filter((r) => r.status === 'done' && r.winnerId === ME_ID).length;
+  const wins = between.filter((r) => r.status === 'done' && r.winnerId === store.me.id).length;
   const losses = between.filter((r) => r.status === 'done' && r.winnerId === id).length;
   const live = between.find((r) => r.status === 'active' || r.status === 'pending');
   const lock = store.rivalryLock;
@@ -42,8 +43,8 @@ export default function FriendProfile() {
     );
   }
 
-  const myPts = live ? (live.challengerId === ME_ID ? live.challengerPoints : live.opponentPoints) : 0;
-  const theirPts = live ? (live.challengerId === ME_ID ? live.opponentPoints : live.challengerPoints) : 0;
+  const myPts = live ? (live.challengerId === store.me.id ? live.challengerPoints : live.opponentPoints) : 0;
+  const theirPts = live ? (live.challengerId === store.me.id ? live.opponentPoints : live.challengerPoints) : 0;
 
   return (
     <StackScreen

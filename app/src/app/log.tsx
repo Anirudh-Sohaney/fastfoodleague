@@ -8,7 +8,7 @@ import { PaperReceipt, ReceiptCard } from '@/components/Receipt';
 import { Button, IconButton, Press } from '@/components/ui';
 import { quoteReceipt, sampleParsedReceipt } from '@/data/mockServer';
 import { VISIT_CAP_LABEL } from '@/data/rules';
-import { ME_ID, useGameplayStore, useStore } from '@/data/store';
+import { useGameplayStore, useStore } from '@/data/store';
 import type { ParsedReceipt, ReceiptQuote } from '@/data/types';
 import { money } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
@@ -33,15 +33,16 @@ export default function Log() {
   const live = Platform.OS !== 'web' && permission?.granted;
 
   useEffect(() => {
-    if (Platform.OS !== 'web' && permission && !permission.granted && permission.canAskAgain) requestPermission();
-  }, [permission, requestPermission]);
+    if (store.isDemo && Platform.OS !== 'web' && permission && !permission.granted && permission.canAskAgain) requestPermission();
+  }, [store.isDemo, permission, requestPermission]);
 
   const quote = useMemo<ReceiptQuote | null>(
-    () => (receipt ? quoteReceipt(receipt) : null),
-    [receipt],
+    () => (store.isDemo && receipt ? quoteReceipt(receipt) : null),
+    [store.isDemo, receipt],
   );
 
   const shoot = async () => {
+    if (!store.isDemo) return;
     haptic.shutter();
     setPhase('reading');
     try {
@@ -71,6 +72,14 @@ export default function Log() {
   };
 
   const dimmed = phase === 'confirm' || phase === 'failed';
+
+  if (!store.isDemo) return (
+    <View style={[styles.root, {justifyContent:'center',padding:space.screen,gap:space.lg}]}>
+      <Text style={[type.title,{color:colors.cameraText}]}>Receipt scanning is coming next.</Text>
+      <Text style={[type.body,{color:colors.cameraText}]}>Your league is connected. Receipt logging will open when verification is ready.</Text>
+      <Button label="Back to The Block" onPress={() => router.dismissTo('/feed')} />
+    </View>
+  );
 
   return (
     <View style={styles.root}>
@@ -190,15 +199,15 @@ function ConfirmSheet({
 
   const passLine = useMemo(() => {
     if (quote.points === 0) return null;
-    const me = store.profiles.find((p) => p.id === ME_ID)!;
+    const me = store.profiles.find((p) => p.id === store.me.id)!;
     const after = me.totalPoints + quote.points;
     const passed = store.profiles
-      .filter((p) => p.id !== ME_ID && p.totalPoints >= me.totalPoints && p.totalPoints < after)
+      .filter((p) => p.id !== store.me.id && p.totalPoints >= me.totalPoints && p.totalPoints < after)
       .sort((a, b) => b.totalPoints - a.totalPoints);
     if (passed.length === 0) return null;
-    const newRank = store.profiles.filter((p) => p.id !== ME_ID && p.totalPoints >= after).length + 1;
+    const newRank = store.profiles.filter((p) => p.id !== store.me.id && p.totalPoints >= after).length + 1;
     return `Passes ${passed[0].firstName} for #${newRank}`;
-  }, [quote.points, store.profiles]);
+  }, [quote.points, store.profiles, store.me.id]);
 
   const capped = quote.countedCents < receipt.totalCents;
   const boost = quote.multiplier > 1 ? 'Power Day' : 'after a rivalry loss';

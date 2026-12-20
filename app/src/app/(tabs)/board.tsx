@@ -12,7 +12,7 @@ import { STICKER } from '@/components/Sticker';
 import { Avatar, Button, Divider, EmptyState, Press } from '@/components/ui';
 import { byPoints, everyoneLeaderboard, periodPoints as pointsFor, rankMoves, type Period } from '@/data/mockServer';
 import { STREAK_FIRE, STREAK_SHOW, VISIT_CAP_CENTS } from '@/data/rules';
-import { ME_ID, useGameplayStore } from '@/data/store';
+import { useGameplayStore } from '@/data/store';
 import type { AvatarTone, PublicCard } from '@/data/types';
 import { commas } from '@/lib/format';
 import { colors, fonts, outline, radius, space, type } from '@/theme/tokens';
@@ -69,8 +69,17 @@ export default function Board() {
   // The mock only renders the viewer's view, and the viewer always sees their own rank,
   // so the opt-out set is empty here; the server applies it for everyone else.
   const everyone = useMemo(
-    () => (which === 'everyone' ? everyoneLeaderboard(store.everyone, store.me, period, EMPTY) : null),
-    [which, store.everyone, store.me, period],
+    () => {
+      if (which !== 'everyone') return null;
+      if (!store.boards) return everyoneLeaderboard(store.everyone, store.me, period, EMPTY);
+      const board = store.boards.everyone[period];
+      const card = (r: typeof board.rows[number]): PublicCard => ({
+        id:r.id, username:r.username, avatarTone:r.avatar_tone, title:r.title,
+        rank:r.rank, points:r.points, streak:r.streak_days, move:r.move,
+      });
+      return { top:board.rows.filter(r=>r.rank<=100).map(card), me:card(board.me!), toPass:board.toPass };
+    },
+    [which, store.boards, store.everyone, store.me, period],
   );
   const friendIds = useMemo(() => new Set(store.friends.map((f) => f.id)), [store.friends]);
 
@@ -79,32 +88,41 @@ export default function Board() {
       const toRow = (c: PublicCard): RowData => ({
         id: c.id,
         rank: c.rank,
-        label: c.id === ME_ID ? 'You' : `@${c.username}`,
+        label: c.id === store.me.id ? 'You' : `@${c.username}`,
         avatarName: c.username,
         tone: c.avatarTone,
         points: c.points,
         streak: c.streak,
         move: c.move,
-        isMe: c.id === ME_ID,
+        isMe: c.id === store.me.id,
       });
       return { rows: everyone.top.map(toRow), mine: toRow(everyone.me), toPass: everyone.toPass };
+    }
+    const board = store.boards?.friends[period];
+    if (board) {
+      const toRow = (p: typeof board.rows[number]): RowData => ({
+        id:p.id, rank:p.rank, label:p.id===store.me.id ? 'You' : p.first_name ?? `@${p.username}`,
+        avatarName:p.first_name ?? p.username, tone:p.avatar_tone, points:p.points,
+        streak:p.streak_days, move:p.move, isMe:p.id===store.me.id,
+      });
+      return {rows:board.rows.map(toRow),mine:toRow(board.me!),toPass:board.toPass};
     }
     const ranked = [...store.profiles].sort(byPoints(period));
     const moves = rankMoves(ranked, period);
     const list = ranked.map((p, i): RowData => ({
       id: p.id,
       rank: i + 1,
-      label: p.id === ME_ID ? 'You' : p.firstName,
+      label: p.id === store.me.id ? 'You' : p.firstName,
       avatarName: p.firstName,
       tone: p.avatarTone,
       points: pointsFor(p, period),
       streak: p.streakDays,
       move: moves.get(p.id) ?? 0,
-      isMe: p.id === ME_ID,
+      isMe: p.id === store.me.id,
     }));
     const i = list.findIndex((r) => r.isMe);
     return { rows: list, mine: list[i], toPass: i > 0 ? list[i - 1].points - list[i].points + 1 : null };
-  }, [everyone, store.profiles, period]);
+  }, [everyone, store.boards, store.profiles, store.me.id, period]);
   const podium = rows.slice(0, 3);
   const rest = rows.slice(3);
   const meOnPodium = mine.rank <= 3;
@@ -117,16 +135,20 @@ export default function Board() {
   // The user's row offset inside the scroll content: list card + row.
   const listY = useRef<number | null>(null);
   const rowY = useRef<number | null>(null);
+  const podiumY = useRef<number | null>(null);
+  const podiumH = useRef(0);
   const scrollY = useRef(0);
   const sceneH = useRef(0);
   const pinnedRef = useRef(false);
   const [pinned, setPinned] = useState(false);
   const clearance = useTabClearance();
   const recheckPinned = useCallback(() => {
-    const rowTop = listY.current !== null && rowY.current !== null ? listY.current + rowY.current - scrollY.current : null;
-    // On the podium the user is always near the top, so there's nothing to pin.
-    // Compare with the tab bar itself, not the floating card's top edge.
-    const next = !friendsEmpty && !meOnPodium && rowTop !== null && sceneH.current > 0 && rowTop >= sceneH.current - clearance;
+    const contentY = meOnPodium ? podiumY.current
+      : listY.current !== null && rowY.current !== null ? listY.current + rowY.current : null;
+    const rowTop = contentY === null ? null : contentY - scrollY.current;
+    const ownHeight = meOnPodium ? podiumH.current : ROW_H;
+    const next = !friendsEmpty && rowTop !== null && sceneH.current > 0
+      && (rowTop + ownHeight <= 0 || rowTop >= sceneH.current - clearance);
     if (next !== pinnedRef.current) {
       pinnedRef.current = next;
       setPinned(next);
@@ -228,7 +250,9 @@ export default function Board() {
               })}
             </View>
 
-            <View style={styles.podium} accessibilityRole="list">
+            <View style={styles.podium} accessibilityRole="list" onLayout={e => {
+              podiumY.current=e.nativeEvent.layout.y; podiumH.current=e.nativeEvent.layout.height; recheckPinned();
+            }}>
               {PLACES.map((place) => {
                 const r = podium[place.index];
                 return r ? (

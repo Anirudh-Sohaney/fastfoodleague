@@ -18,14 +18,14 @@ import {
   Tag,
 } from '@/components/ui';
 import { POWER_DAY, VISIT_CAP_CENTS, rivalryLength, rivalryLockText } from '@/data/rules';
-import { ME_ID, useGameplayStore } from '@/data/store';
+import { useGameplayStore } from '@/data/store';
 import type { Rivalry } from '@/data/types';
 import { dateRange, daysLeft } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
 import { colors, fonts, radius, space, type } from '@/theme/tokens';
 
-function sides(r: Rivalry) {
-  const meChallenger = r.challengerId === ME_ID;
+function sides(r: Rivalry, meId: string) {
+  const meChallenger = r.challengerId === meId;
   return {
     themId: meChallenger ? r.opponentId : r.challengerId,
     mine: meChallenger ? r.challengerPoints : r.opponentPoints,
@@ -55,10 +55,10 @@ function flipLine(name: string, mine: number, theirs: number) {
 
 export default function Rivals() {
   const store = useGameplayStore();
-  const mineAll = store.rivalries.filter((r) => r.challengerId === ME_ID || r.opponentId === ME_ID);
+  const mineAll = store.rivalries.filter((r) => r.challengerId === store.me.id || r.opponentId === store.me.id);
   const active = mineAll.filter((r) => r.status === 'active');
-  const incoming = mineAll.filter((r) => r.status === 'pending' && r.opponentId === ME_ID);
-  const outgoing = mineAll.filter((r) => r.status === 'pending' && r.challengerId === ME_ID);
+  const incoming = mineAll.filter((r) => r.status === 'pending' && r.opponentId === store.me.id);
+  const outgoing = mineAll.filter((r) => r.status === 'pending' && r.challengerId === store.me.id);
   const past = mineAll.filter((r) => r.status === 'done').sort((a, b) => b.endsAt.localeCompare(a.endsAt));
   // One rivalry at a time (see rivalryLock). A challenge you sent still lets you accept one.
   const lock = store.rivalryLock;
@@ -126,9 +126,8 @@ export default function Rivals() {
                       variant="win"
                       style={{ flex: 1 }}
                       disabled={!canAccept}
-                      onPress={() => {
-                        haptic.success();
-                        store.respondToRivalry(r.id, true);
+                      onPress={async () => {
+                        if (await store.respondToRivalry(r.id, true)!==false) haptic.success();
                       }}
                     />
                   </View>
@@ -165,9 +164,9 @@ export default function Rivals() {
           <SectionLabel>Past rivalries</SectionLabel>
           <Card>
             {past.map((r, i) => {
-              const { themId, mine, theirs } = sides(r);
+              const { themId, mine, theirs } = sides(r, store.me.id);
               const them = store.profile(themId);
-              const won = r.winnerId === ME_ID;
+              const won = r.winnerId === store.me.id;
               const name = them ? store.nameOf(them) : '';
               // Only friends have a full profile to open.
               const isFriend = store.friends.some((f) => f.id === themId);
@@ -179,10 +178,10 @@ export default function Rivals() {
                     disabled={!isFriend}
                     onPress={() => router.push({ pathname: '/friend/[id]', params: { id: themId } })}
                     style={styles.pastRow}
-                    accessibilityLabel={`${won ? 'Won' : 'Lost'} versus ${name}, ${r.forfeitedBy ? 'by forfeit' : `${mine} to ${theirs}`}`}
+                    accessibilityLabel={`${!r.winnerId ? 'Tied' : won ? 'Won' : 'Lost'} versus ${name}, ${r.forfeitedBy ? 'by forfeit' : `${mine} to ${theirs}`}`}
                   >
                     <Tag
-                      label={won ? 'Won' : r.forfeitedBy === ME_ID ? 'Forfeit' : 'Lost'}
+                      label={!r.winnerId ? 'Tie' : won ? 'Won' : r.forfeitedBy === store.me.id ? 'Forfeit' : 'Lost'}
                       fill={won ? colors.win : colors.divider}
                     />
                     <Text style={[type.body, styles.tabular, { flex: 1 }]} numberOfLines={1}>
@@ -202,7 +201,7 @@ export default function Rivals() {
 
 function ActiveRivalry({ rivalry }: { rivalry: Rivalry }) {
   const store = useGameplayStore();
-  const { themId, mine, theirs } = sides(rivalry);
+  const { themId, mine, theirs } = sides(rivalry, store.me.id);
   const them = store.profile(themId)!;
   const name = store.nameOf(them);
   const isFriend = store.friends.some((f) => f.id === them.id);
@@ -251,10 +250,11 @@ function ActiveRivalry({ rivalry }: { rivalry: Rivalry }) {
           </Text>
           <Button
             label="Forfeit"
-            onPress={() => {
-              haptic.warn();
-              setConfirm(false);
-              store.forfeitRivalry(rivalry.id);
+            onPress={async () => {
+              if (await store.forfeitRivalry(rivalry.id)!==false) {
+                haptic.warn();
+                setConfirm(false);
+              }
             }}
           />
           <Button label="Keep fighting" variant="soft" onPress={() => setConfirm(false)} />

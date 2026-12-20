@@ -18,10 +18,11 @@ import { StackScreen } from '@/components/StackScreen';
 import { Avatar, Button, Card, Divider, Press, SectionLabel } from '@/components/ui';
 import { Versus } from '@/components/Versus';
 import { DEFAULT_RIVALRY_DAYS, RIVALRY_LENGTHS, rivalryLength, rivalryLockText } from '@/data/rules';
-import { ME_ID, useGameplayStore } from '@/data/store';
+import { useGameplayStore } from '@/data/store';
 import type { AvatarTone, Rivalry } from '@/data/types';
 import { commas } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
+import { usePlayerSearch } from '@/hooks/usePlayerSearch';
 import { colors, fonts, outline, radius, space, type } from '@/theme/tokens';
 
 type Step = 'friend' | 'length' | 'stakes';
@@ -62,30 +63,31 @@ export default function NewRivalry() {
   const [pool, setPool] = useState<Pool>(store.friends.length ? 'friends' : 'everyone');
   const [q, setQ] = useState('');
   const query = q.trim().toLowerCase().replace(/^@/, '');
+  const search = usePlayerSearch(query, true);
 
   // One rivalry at a time. Read once on open: sending the challenge sets a lock of its own
   // while this flow is still on screen.
   const [lockAtOpen] = useState(() => store.rivalryLock);
   // Players who already challenged you: answer theirs on Rivals instead (one live rivalry per pair).
   const live = useMemo(
-    () => store.rivalries.filter((r) => r.status !== 'done' && (r.challengerId === ME_ID || r.opponentId === ME_ID)),
-    [store.rivalries],
+    () => store.rivalries.filter((r) => r.status !== 'done' && (r.challengerId === store.me.id || r.opponentId === store.me.id)),
+    [store.rivalries, store.me.id],
   );
-  const busy = useMemo(() => new Set(live.map((r) => (r.challengerId === ME_ID ? r.opponentId : r.challengerId))), [live]);
+  const busy = useMemo(() => new Set(live.map((r) => (r.challengerId === store.me.id ? r.opponentId : r.challengerId))), [live, store.me.id]);
   const friendIds = useMemo(() => new Set(store.friends.map((p) => p.id)), [store.friends]);
   // Anyone on Everyone who isn't you or a friend. Hidden and blocked players are already out.
   const others = useMemo(
-    () => store.everyone.filter((p) => p.id !== ME_ID && !friendIds.has(p.id)),
-    [store.everyone, friendIds],
+    () => (store.isDemo ? store.everyone : query ? search.players : store.candidates).filter((p) => p.id !== store.me.id && !friendIds.has(p.id)),
+    [store.isDemo, store.everyone, store.candidates, query, search.players, store.me.id, friendIds],
   );
   // Closest points total first, so a random pick is a fair fight.
   const myPoints = store.me.totalPoints;
   const nearby = useMemo(
-    () => others
+    () => (store.isDemo ? others : store.candidates)
       .filter((p) => !busy.has(p.id))
       .sort((a, b) => Math.abs(a.totalPoints - myPoints) - Math.abs(b.totalPoints - myPoints))
       .slice(0, NEARBY_POOL),
-    [others, busy, myPoints],
+    [store.isDemo, store.candidates, others, busy, myPoints],
   );
   const shown = useMemo(() => {
     const list = query
@@ -276,17 +278,20 @@ export default function NewRivalry() {
     }
 
     if (!friend || !friendId) return null;
-    const { me, rival } = records(store.rivalries, friend.id);
+    const computed = store.isDemo ? records(store.rivalries, friend.id, store.me.id) : null;
+    const me = store.records?.[store.me.id] ?? computed?.me ?? {wins:0,losses:0};
+    const rival = store.records?.[friend.id] ?? computed?.rival ?? {wins:0,losses:0};
     return (
       <Versus
         me={{ profile: store.me, name: store.me.firstName, label: 'You', ...me }}
         rival={{ profile: friend, name, label: name, ...rival }}
         terms={`${rivalryLength(days)} · Most points wins`}
         onBack={() => go('length')}
-        onChallenge={() => {
-          haptic.success();
-          store.createRivalry(friendId, days);
-          router.dismissTo('/rivals');
+        onChallenge={async () => {
+          if (await store.createRivalry(friendId, days) !== false) {
+            haptic.success();
+            router.dismissTo('/rivals');
+          }
         }}
       />
     );
@@ -294,12 +299,12 @@ export default function NewRivalry() {
 }
 
 /** Count both players' finished rivalries, including matches against each other. */
-function records(rivalries: Rivalry[], rivalId: string) {
+function records(rivalries: Rivalry[], rivalId: string, meId: string) {
   const me = { wins: 0, losses: 0 };
   const rival = { wins: 0, losses: 0 };
   for (const { status, winnerId, challengerId, opponentId } of rivalries) {
     if (status !== 'done' || !winnerId) continue;
-    if (challengerId === ME_ID || opponentId === ME_ID) me[winnerId === ME_ID ? 'wins' : 'losses']++;
+    if (challengerId === meId || opponentId === meId) me[winnerId === meId ? 'wins' : 'losses']++;
     if (challengerId === rivalId || opponentId === rivalId) rival[winnerId === rivalId ? 'wins' : 'losses']++;
   }
   return { me, rival };

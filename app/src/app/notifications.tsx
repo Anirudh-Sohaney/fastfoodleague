@@ -26,7 +26,8 @@ export default function Notifications() {
     if (n.kind === 'logged') router.navigate('/feed');
     else if (n.kind === 'rivalry') router.navigate('/rivals');
     else if (n.kind === 'friend_request') router.push('/friends');
-    else router.push({ pathname: '/friend/[id]', params: { id: n.userId } });
+    else if (n.userId === store.me.id) router.navigate('/you');
+    else if (store.friends.some(p => p.id===n.userId)) router.push({ pathname: '/friend/[id]', params: { id: n.userId } });
   };
 
   const group = (label: string, items: Notification[], first: boolean) =>

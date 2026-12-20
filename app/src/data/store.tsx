@@ -19,9 +19,10 @@ import {
 } from './mock';
 import { rivalryLock, type RivalryLock } from './rules';
 import type { FeedPost, ParsedReceipt, Profile, ReceiptQuote, Rivalry } from './types';
+import { useServerData } from './useServerData';
+import type { Boards, RecordCount } from './serverState';
 
-// In-memory app state. Every action here maps to a Supabase query or Edge
-// Function in the spec; swap the bodies, keep the signatures.
+// Auth and demo state live here. Real accounts override gameplay with server RPC responses below.
 
 type Session = {
   signedIn: boolean;
@@ -48,6 +49,12 @@ const PROFILE_CACHE = 'ffl.me';
 const SIGNED_OUT: Session = { signedIn: false, firstName: '', username: '', birthYear: null, onboarded: false };
 
 type Store = {
+  isDemo: boolean;
+  backend: null | { loading: boolean; error: string | null; refresh: () => Promise<void> };
+  boards: Boards | null;
+  records: Record<string, RecordCount> | null;
+  candidates: Profile[];
+  searchUsers: (query: string, rivals?: boolean) => Promise<Profile[]>;
   session: Session;
   me: Profile;
   profiles: Profile[];
@@ -61,7 +68,7 @@ type Store = {
   notifications: typeof seedNotifications;
   sentRequests: string[];
   incomingRequests: Profile[];
-  respondToFriend: (id: string, accept: boolean) => void;
+  respondToFriend: (id: string, accept: boolean) => void | Promise<boolean>;
   blocked: Profile[];
   reminder: { enabled: boolean; hour: number; minute: number };
   pushPrefs: { friendLogs: boolean; rivalries: boolean };
@@ -88,25 +95,25 @@ type Store = {
   logReceipt: (r: ParsedReceipt, q: ReceiptQuote) => void;
   /** Why you can't start or accept a rivalry right now (one rivalry at a time), or null. */
   rivalryLock: RivalryLock | null;
-  respondToRivalry: (id: string, accept: boolean) => void;
-  createRivalry: (opponentId: string, days: number) => void;
+  respondToRivalry: (id: string, accept: boolean) => void | Promise<boolean>;
+  createRivalry: (opponentId: string, days: number) => void | Promise<boolean>;
   /** Give up your active rivalry: it ends now and the other player wins (a normal loss). */
-  forfeitRivalry: (id: string) => void;
+  forfeitRivalry: (id: string) => void | Promise<boolean>;
   /** Dev only (test accounts on the server): stop waiting out the multiplier day. */
-  skipRivalryWait: () => void;
-  sendFriendRequest: (id: string) => void;
+  skipRivalryWait: () => void | Promise<boolean>;
+  sendFriendRequest: (id: string) => void | Promise<boolean>;
   /** Unfriend; the other person isn't notified. */
-  removeFriend: (id: string) => void;
-  block: (id: string) => void;
-  unblock: (id: string) => void;
-  report: (targetUserId: string, postId?: string) => void;
+  removeFriend: (id: string) => void | Promise<boolean>;
+  block: (id: string) => void | Promise<boolean>;
+  unblock: (id: string) => void | Promise<boolean>;
+  report: (targetUserId: string, postId?: string, reason?: string) => void | Promise<boolean>;
   markNotificationsRead: () => void;
   setReminder: (r: Store['reminder']) => void;
   setPushPrefs: (p: Store['pushPrefs']) => void;
-  setTitle: (title: string) => void;
+  setTitle: (title: string | null) => void | Promise<boolean>;
 };
 
-type ActionKey = Exclude<{ [K in keyof Store]: Store[K] extends (...args: never[]) => unknown ? K : never }[keyof Store], 'profile' | 'nameOf' | 'refreshProfile'>;
+type ActionKey = Exclude<{ [K in keyof Store]: Store[K] extends (...args: never[]) => unknown ? K : never }[keyof Store], 'profile' | 'nameOf' | 'refreshProfile' | 'searchUsers'>;
 type GameplayStore = Omit<Store, 'notifications' | 'reminder' | 'pushPrefs'>;
 const GameplayCtx = createContext<GameplayStore | null>(null);
 
@@ -116,6 +123,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session>(SIGNED_OUT);
   const [authState, setAuthState] = useState<AuthState>({ ready: !supabaseConfigured, needsProfile: null, resume: false });
   const userIdRef = useRef<string | null>(null);
+  const [realUserId, setRealUserId] = useState<string | null>(null);
+  const server = useServerData(realUserId);
   const [invitesSent, setInvitesSent] = useState(0);
   const [badges, setBadges] = useState(seedBadges);
   const [profiles, setProfiles] = useState(seedProfiles);
@@ -160,22 +169,23 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [profileIds, blockedIds, addedIds],
   );
   const now = useExpiryClock(feed, notifications);
+  const serverNow = useExpiryClock(server.data?.feed ?? [], server.data?.notifications ?? []);
   const history = useMemo(() => visiblePosts(feed, new Set(visibleProfiles.map(p => p.id))), [feed, visibleProfiles]);
   const visibleFeed = useMemo(() => recent(history, now), [history, now]);
   const stops = useMemo(() => groupStops(history, neighborhood.names, now), [history, neighborhood.names, now]);
   // Append only when a new restaurant arrives. Expiry and membership changes
   // can remove visits but never reassign a lot or keep a visitor's identity.
-  if (signedIn && stops.some((stop, i) => neighborhood.names[i] !== stop.chain)) {
+  if (signedIn && !realUserId && stops.some((stop, i) => neighborhood.names[i] !== stop.chain)) {
     setNeighborhood({ key: neighborhood.key, names: stops.map(stop => stop.chain) });
   }
   useEffect(() => {
-    if (!signedIn || !neighborhood.key) return;
+    if (!signedIn || realUserId || !neighborhood.key) return;
     try {
       localStorage.setItem(neighborhood.key, JSON.stringify(neighborhood.names));
     } catch {
       // Keep the neighborhood in memory if device storage is full.
     }
-  }, [signedIn, neighborhood]);
+  }, [signedIn, realUserId, neighborhood]);
   const visibleRivalries = useMemo(() => rivalries.filter((r) => !blockedIds.includes(r.challengerId) && !blockedIds.includes(r.opponentId)), [rivalries, blockedIds]);
   // Recomputed when rivalries change; a Power Day lock that runs out mid-session clears on the next change.
   const myRivalryLock = useMemo(() => rivalryLock(rivalries, ME_ID), [rivalries]);
@@ -210,8 +220,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
     },
     signIn: (s, opts) => {
+      if (!opts?.fresh) { userIdRef.current = null; setRealUserId(null); }
       const isNew = !!opts?.isNew;
-      // Real accounts start empty until each screen reads from Supabase; only dev mock sign-ins get seed data.
+      // Real accounts stay empty while the initial RPC snapshot loads; demo sign-ins get seeds.
       const empty = isNew || !!opts?.fresh;
       // A returning sign-in gets the seeded test account; a new sign-up starts empty.
       const seedMe = seedProfiles.find((p) => p.id === ME_ID)!;
@@ -227,8 +238,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         reachedAt: new Date().toISOString(),
         streakDays: 0,
       }] : seedProfiles);
-      const key = 'ffl.block.' + (opts?.fresh ? userIdRef.current : 'dev.' + s.username);
-      const saved = isNew ? [] : readNeighborhood(key);
+      const key = opts?.fresh ? '' : 'ffl.block.dev.' + s.username;
+      const saved = isNew || opts?.fresh ? [] : readNeighborhood(key);
       setNeighborhood({ key, names: saved });
       setFeed(empty ? [] : seedFeed);
       setRivalries(empty ? [] : seedRivalries);
@@ -248,6 +259,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     finishOnboarding: () => setSession((s) => ({ ...s, onboarded: true })),
     markInviteSent: () => setInvitesSent((n) => n + 1),
     signOut: () => {
+      userIdRef.current = null;
+      setRealUserId(null);
       setSession(SIGNED_OUT);
       setAuthState({ ready: true, needsProfile: null, resume: false });
       localStorage.removeItem(PROFILE_CACHE);
@@ -261,11 +274,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
       if (accountId) localStorage.removeItem('ffl.block.' + accountId);
       localStorage.removeItem(PROFILE_CACHE);
+      userIdRef.current = null;
+      setRealUserId(null);
       setSession(SIGNED_OUT);
       setAuthState({ ready: true, needsProfile: null, resume: false });
       return true;
     },
     logReceipt: (r, q) => {
+      if (userIdRef.current) return; // Receipt submission is deliberately unavailable for real accounts.
       const now = new Date().toISOString();
       const chain = chainName(r.chain);
       setFeed((f) => [
@@ -388,6 +404,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const applyProfile = useCallback((p: auth.MyProfile, isNew: boolean) => {
     userIdRef.current = p.id;
+    setRealUserId(p.id);
     localStorage.setItem(PROFILE_CACHE, JSON.stringify(p));
     actions.signIn({ firstName: p.first_name, username: p.username, birthYear: p.birth_year }, { isNew, fresh: true });
     setShowOnEveryone(p.show_on_everyone);
@@ -403,6 +420,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const loadSession = useCallback(async (s: AuthSession | null, isNew = false, atLaunch = false) => {
     if (!s) {
       userIdRef.current = null;
+      setRealUserId(null);
       setSession(SIGNED_OUT);
       setAuthState({ ready: true, needsProfile: null, resume: false });
       return 'needsProfile' as const;
@@ -468,18 +486,73 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [loadSession]);
 
   const gameplay = useMemo<GameplayStore>(() => ({
+    isDemo: !realUserId, backend: null, boards: null, records: null, candidates: [],
+    searchUsers: async () => [],
     session, me, profiles: visibleProfiles, friends, strangers, feed: visibleFeed, stops,
     rivalries: visibleRivalries, rivalryLock: myRivalryLock, badges, stats, sentRequests,
     incomingRequests, blocked, profile, nameOf, everyone, showOnEveryone, invitesSent, ...actions,
     auth: authState, refreshProfile,
   }), [session, me, visibleProfiles, friends, strangers, visibleFeed, stops, visibleRivalries, myRivalryLock, badges,
     stats, sentRequests, incomingRequests, blocked, profile, nameOf, everyone, showOnEveryone, invitesSent, actions,
-    authState, refreshProfile]);
+    authState, refreshProfile, realUserId]);
+  const realGameplay = useMemo<GameplayStore>(() => {
+    if (!realUserId) return gameplay;
+    const d = server.data;
+    const ps = d?.profiles ?? [];
+    const own = ps.find(p => p.id === realUserId);
+    const friends = ps.filter(p => p.id !== realUserId);
+    const people = d?.people ?? new Map<string, Profile>();
+    const realProfile = (id: string) => people.get(id);
+    const nameOf = (p: Profile) => p.id === realUserId || friends.some(f => f.id === p.id) ? p.firstName : `@${p.username}`;
+    return {
+      ...gameplay, isDemo: false,
+      backend: { loading: server.loading, error: server.error, refresh: server.refresh },
+      boards: d?.boards ?? null, records: d?.records ?? null,
+      me: own ?? { id: realUserId, username: session.username, firstName: session.firstName, avatarTone: 'primary',
+        title: null, totalPoints: 0, streakDays: 0, weekPoints: 0, weekVisits: 0, visitCount: 0,
+        totalSpentCents: 0, topChain: null, reachedAt: '' },
+      profiles: ps, friends, strangers: [], everyone: [...people.values()].filter(p => !d?.blocked.some(b => b.id===p.id)),
+      candidates: (d?.candidates ?? []).map(c => people.get(c.id)!).filter(Boolean),
+      feed: recent(d?.feed ?? [], serverNow), stops: groupStops(d?.feed ?? [], d?.shops ?? [], serverNow),
+      rivalries: d?.rivalries ?? [], rivalryLock: d?.rivalryLock ?? null,
+      badges: d?.badges ?? [], stats: d?.stats ?? { visits: 0, totalSpentCents: 0, topChain: null },
+      sentRequests: d?.sentRequests ?? [], incomingRequests: d?.incomingRequests ?? [], blocked: d?.blocked ?? [],
+      profile: realProfile, nameOf, searchUsers: server.search,
+      respondToFriend: (requester, accept) => server.mutate('respond_friend_request', { requester, accept }),
+      sendFriendRequest: target => server.mutate('send_friend_request', { target }),
+      removeFriend: other => server.mutate('remove_friend', { other }),
+      block: other => server.mutate('block_user', { other }),
+      unblock: other => server.mutate('unblock_user', { other }),
+      createRivalry: (opponent, length_days) => server.mutate('create_rivalry', { opponent, length_days }),
+      respondToRivalry: (rivalry, accept) => server.mutate('respond_rivalry', { rivalry, accept }),
+      forfeitRivalry: rivalry => server.mutate('forfeit_rivalry', { rivalry }),
+      skipRivalryWait: () => server.mutate('dev_skip_rivalry_wait', {}),
+      setTitle: title => {
+        const badge = d?.badges.find(b => b.name === title)?.id;
+        if (title===null) return server.mutate('set_title', { badge: null });
+        return badge ? server.mutate('set_title', { badge }) : Promise.resolve(false);
+      },
+      logReceipt: () => {},
+      report: async (target_user_id, feed_post_id, reason = 'Something else') => {
+        return server.save(() => supabase.from('reports').insert({ target_user_id, feed_post_id, reason }));
+      },
+      setReminder: r => {
+        const time = r.enabled ? `${String(r.hour).padStart(2,'0')}:${String(r.minute).padStart(2,'0')}` : null;
+        void server.save(() => supabase.from('profile_private').update({reminder_time:time}).eq('id',realUserId))
+          .then(ok => { if(ok) setReminder(r); });
+      },
+      setShowOnEveryone: on => {
+        void server.save(() => supabase.from('profile_private').update({show_on_everyone:on}).eq('id',realUserId))
+          .then(ok => { if(ok) { setShowOnEveryone(on); void server.refresh(); } });
+      },
+      markNotificationsRead: () => { void server.mutate('mark_notifications_read', { ids: (d?.notifications ?? []).filter(n => !n.read).map(n => n.id) }); },
+    };
+  }, [realUserId, gameplay, server, serverNow, session.username, session.firstName]);
   const value = useMemo<Store>(() => ({
-    ...gameplay, notifications: visibleNotifications, reminder, pushPrefs,
-  }), [gameplay, visibleNotifications, reminder, pushPrefs]);
+    ...realGameplay, notifications: realUserId ? recent(server.data?.notifications ?? [], serverNow) : visibleNotifications, reminder, pushPrefs,
+  }), [realGameplay, realUserId, server.data, serverNow, visibleNotifications, reminder, pushPrefs]);
 
-  return <Ctx.Provider value={value}><GameplayCtx.Provider value={gameplay}>{children}</GameplayCtx.Provider></Ctx.Provider>;
+  return <Ctx.Provider value={value}><GameplayCtx.Provider value={realGameplay}>{children}</GameplayCtx.Provider></Ctx.Provider>;
 }
 
 export function useStore() {

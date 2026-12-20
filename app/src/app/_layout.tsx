@@ -9,14 +9,15 @@ import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';
-import { Image, View } from 'react-native';
+import { ActivityIndicator, Image, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AnimatedSplash, SPLASH_IMAGES } from '@/components/AnimatedSplash';
 import { SplashRevealContext } from '@/components/SplashReveal';
 import { StoreProvider, useGameplayStore, useStore } from '@/data/store';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { clearReminder, syncReminder } from '@/lib/reminder';
-import { colors } from '@/theme/tokens';
+import { colors, space, type } from '@/theme/tokens';
+import { Button } from '@/components/ui';
 
 export const unstable_settings = { anchor: '(tabs)' };
 
@@ -78,10 +79,19 @@ function SplashLayer({ onReveal, onDone }: { onReveal: () => void; onDone: () =>
 }
 
 function RootStack() {
-  const { session, auth } = useGameplayStore();
+  const { session, auth, backend, signOut } = useGameplayStore();
   const reducedMotion = useReducedMotion();
   // Wait (under the splash) until the saved sign-in is checked, so a signed-in user never sees Welcome flash.
   if (!auth.ready) return null;
+  if (session.signedIn && backend && (backend.loading || backend.error)) {
+    return <View style={{ flex: 1, justifyContent: 'center', padding: space.screen, gap: space.lg }}>
+      {backend.loading ? <ActivityIndicator color={colors.primary} /> : <>
+        <Text style={type.body}>{backend.error}</Text>
+        <Button label="Try again" onPress={() => { void backend.refresh(); }} />
+        <Button label="Sign out" variant="soft" onPress={signOut} />
+      </>}
+    </View>;
+  }
   return (
     <>
       <Stack screenOptions={{

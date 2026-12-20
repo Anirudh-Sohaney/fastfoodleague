@@ -10,6 +10,7 @@ import { Avatar, Button, Card, Divider, Press, SectionLabel } from './ui';
 import { useGameplayStore } from '@/data/store';
 import type { Profile } from '@/data/types';
 import { haptic } from '@/lib/haptics';
+import { usePlayerSearch } from '@/hooks/usePlayerSearch';
 import { colors, fonts, radius, space, type } from '@/theme/tokens';
 
 /**
@@ -23,7 +24,8 @@ export function AddFriends({ onboarding = false }: { onboarding?: boolean }) {
   const link = `fastfoodleague.live/i/${store.me.username}`;
 
   const query = q.trim().toLowerCase().replace(/^@/, '');
-  const results = query
+  const search = usePlayerSearch(query);
+  const results = !store.isDemo ? search.players : query
     ? [...store.strangers, ...store.friends].filter(
         (p) => p.username.includes(query) || p.firstName.toLowerCase().includes(query),
       )
@@ -145,9 +147,9 @@ export function AddFriends({ onboarding = false }: { onboarding?: boolean }) {
         </>
       ) : null}
 
-      <SectionLabel>{query ? 'Results' : 'People you may know'}</SectionLabel>
+      <SectionLabel>{query || !store.isDemo ? 'Results' : 'People you may know'}</SectionLabel>
       {results.length === 0 ? (
-        <Text style={type.bodySmall}>No one goes by that. Send them your link.</Text>
+        <Text style={type.bodySmall}>{search.error ?? (search.loading ? 'Searching…' : !store.isDemo && query.length<2 ? 'Enter at least two characters of a username.' : 'No one goes by that. Send them your link.')}</Text>
       ) : (
         <Card>
           {results.map((p, i) => (

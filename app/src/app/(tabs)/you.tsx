@@ -8,7 +8,7 @@ import { Sheet } from '@/components/Sheet';
 import { YouTitle } from '@/components/TabTitles';
 import { Button, IconButton, Press, SectionLabel } from '@/components/ui';
 import { byPoints, everyoneLeaderboard } from '@/data/mockServer';
-import { ME_ID, useGameplayStore } from '@/data/store';
+import { useGameplayStore } from '@/data/store';
 import { commas, money } from '@/lib/format';
 import { colors, outline, radius, space, type } from '@/theme/tokens';
 
@@ -20,18 +20,18 @@ export default function You() {
   const me = store.me;
   const earned = store.badges.filter((b) => b.earnedAt);
 
-  const rank = useMemo(() => [...store.profiles].sort(byPoints('all')).findIndex((p) => p.id === ME_ID) + 1, [store.profiles]);
+  const rank = useMemo(() => store.boards?.friends.all.me?.rank ?? [...store.profiles].sort(byPoints('all')).findIndex((p) => p.id === store.me.id) + 1, [store.boards, store.profiles, store.me.id]);
   // You always see your own Everyone rank, even when hidden from other people's boards.
   const everyoneRank = useMemo(
-    () => everyoneLeaderboard(store.everyone, store.me, 'all', NO_ONE_HIDDEN).me.rank,
-    [store.everyone, store.me],
+    () => store.boards?.everyone.all.me?.rank ?? everyoneLeaderboard(store.everyone, store.me, 'all', NO_ONE_HIDDEN).me.rank,
+    [store.boards, store.everyone, store.me],
   );
 
   return (
     <Screen>
       <YouTitle right={<IconButton icon={Settings} label="Settings" onPress={() => router.push('/settings')} />} />
 
-      <ProfileHeader profile={me} onTitlePress={earned.length > 0 ? () => setPicking(true) : undefined} />
+      <ProfileHeader profile={me} onTitlePress={earned.length > 0 || me.title ? () => setPicking(true) : undefined} />
 
       <StatStrip
         items={[
@@ -60,15 +60,19 @@ export default function You() {
       />
 
       <Sheet visible={picking} onClose={() => setPicking(false)} title="Your title">
+        <Press style={styles.option} accessibilityRole="radio" accessibilityState={{selected:me.title===null}}
+          onPress={async () => { if (await store.setTitle(null)!==false) setPicking(false); }}>
+          <Text style={[type.bodyStrong,{flex:1}]}>No title</Text>
+          {me.title===null ? <Check size={22} color={colors.text} strokeWidth={2.5} /> : null}
+        </Press>
         {earned.map((b) => {
           const IconCmp = badgeIcon[b.id];
           const on = me.title === b.name;
           return (
             <Press
               key={b.id}
-              onPress={() => {
-                store.setTitle(b.name);
-                setPicking(false);
+              onPress={async () => {
+                if (await store.setTitle(b.name)!==false) setPicking(false);
               }}
               accessibilityRole="radio"
               accessibilityState={{ selected: on }}

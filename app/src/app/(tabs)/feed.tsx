@@ -10,7 +10,7 @@ import { useTabClearance } from '@/components/Screen';
 import { BlockTitle } from '@/components/TabTitles';
 import { Button, EmptyState, IconButton, Press } from '@/components/ui';
 import { POWER_DAY } from '@/data/rules';
-import { ME_ID, useGameplayStore, useStore } from '@/data/store';
+import { useGameplayStore, useStore } from '@/data/store';
 import type { FeedPost } from '@/data/types';
 import { dayLabel, time } from '@/lib/format';
 import { chainKey, chainName } from '@/lib/chains';
@@ -68,13 +68,13 @@ export default function Feed() {
 
   const openPostMenu = useCallback((post: FeedPost) => {
     const author = post.kind === 'rivalry_result' ? post.winnerId : post.userId;
-    if (author === ME_ID && post.kind !== 'rivalry_result') return;
+    if (author === store.me.id && post.kind !== 'rivalry_result') return;
     haptic.warn();
     setMenu({
-      userId: author === ME_ID && post.kind === 'rivalry_result' ? post.loserId : author,
+      userId: author === store.me.id && post.kind === 'rivalry_result' ? post.loserId : author,
       postId: post.id,
     });
-  }, []);
+  }, [store.me.id]);
 
   const backgroundColor = night ? blockColors.night : blockColors.day;
   const rows = hidden ? [] : activity ? posts : current.visits;
@@ -253,7 +253,7 @@ const PostRow = memo(function PostRow({
   const id = post.kind === 'rivalry_result' ? post.winnerId : post.userId;
   const author = store.profile(id);
   if (!author) return null;
-  const name = id === ME_ID ? 'You' : author.firstName;
+  const name = id === store.me.id ? 'You' : store.nameOf(author);
   let headline = name;
   let detail: string | undefined;
   if (post.kind === 'logged' && activity) headline += ' · ' + chainName(post.chain);
@@ -262,14 +262,15 @@ const PostRow = memo(function PostRow({
     detail = 'For ' + post.reason;
   }
   if (post.kind === 'rivalry_result') {
-    const other = post.loserId === ME_ID ? 'you' : store.profile(post.loserId)?.firstName;
-    headline += ` beat ${other} ${post.winnerPoints}–${post.loserPoints}`;
-    detail = `${POWER_DAY.win}× Power Day`;
+    const opponent = store.profile(post.loserId);
+    const other = post.loserId === store.me.id ? 'you' : opponent ? store.nameOf(opponent) : 'their rival';
+    headline += ` ${post.tie ? 'tied' : 'beat'} ${other} ${post.winnerPoints}–${post.loserPoints}`;
+    detail = post.tie ? 'Dead heat' : post.forfeitedBy ? 'Forfeit' : `${POWER_DAY.win}× Power Day`;
   }
   return (
     <View style={[styles.panel, last && styles.panelBottom]}>
       <Press
-        onPress={() => id !== ME_ID && router.push({ pathname: '/friend/[id]', params: { id } })}
+        onPress={() => store.friends.some(p => p.id===id) && router.push({ pathname: '/friend/[id]', params: { id } })}
         onLongPress={() => onLongPress(post)}
         delayLongPress={350}
         haptics={false}

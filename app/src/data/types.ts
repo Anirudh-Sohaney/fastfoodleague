@@ -63,6 +63,8 @@ export type FeedPost =
       loserId: string;
       winnerPoints: number;
       loserPoints: number;
+      tie?: boolean;
+      forfeitedBy?: string | null;
       createdAt: string;
     };
 
