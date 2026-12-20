@@ -208,7 +208,7 @@ Two boards. Friends is where people know each other; Everyone is there so nobody
 
 ### Badges
 
-Six badges, awarded only by the server from counted visits (held and removed visits never count). Earning one posts "earned <badge>" to friends' feeds and notifies the owner. Any earned badge can be picked as the title shown under the name. Locked badges show progress on the You tab.
+Six badges, awarded only by the server from counted visits (held and removed visits never count). Earning one posts "earned <badge>" to friends' feeds and notifies the owner. Any earned badge can be picked as the title shown under the name. Locked badges show progress on the You tab. Tapping a badge on the You tab or a friend's profile opens a small sheet with its status (earned date, or progress), how to earn it and whether it's kept.
 
 | Badge | How to earn it | Keeps it? |
 | --- | --- | --- |
