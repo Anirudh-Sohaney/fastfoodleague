@@ -8,6 +8,34 @@ export type Database = {
   };
   public: {
     Tables: {
+      messages: {
+        Row: {
+          body: string;
+          created_at: string;
+          id: string;
+          read_at: string | null;
+          recipient_id: string;
+          sender_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          body: string;
+          created_at?: string;
+          id?: string;
+          read_at?: string | null;
+          recipient_id: string;
+          sender_id: string;
+        };
+        Update: {
+          body?: string;
+          created_at?: string;
+          id?: string;
+          read_at?: string | null;
+          recipient_id?: string;
+          sender_id?: string;
+        };
+        Relationships: [];
+      };
       badges: {
         Row: {
           description: string;
@@ -292,6 +320,8 @@ export type Database = {
           created_at: string;
           feed_post_id: string | null;
           id: string;
+          message_id: string | null;
+          message_text: string | null;
           reason: string;
           reporter_id: string;
           target_user_id: string;
@@ -302,6 +332,8 @@ export type Database = {
           created_at?: string;
           feed_post_id?: string | null;
           id?: string;
+          message_id?: string | null;
+          message_text?: string | null;
           reason: string;
           reporter_id?: string;
           target_user_id: string;
@@ -311,6 +343,8 @@ export type Database = {
           created_at?: string;
           feed_post_id?: string | null;
           id?: string;
+          message_id?: string | null;
+          message_text?: string | null;
           reason?: string;
           reporter_id?: string;
           target_user_id?: string;
@@ -544,6 +578,18 @@ export type Database = {
     };
     Functions: {
       account_exists: { Args: { email: string }; Returns: boolean };
+      chat_list: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          friend_id: string;
+          last_at: string;
+          last_body: string;
+          last_from_me: boolean;
+          unread: number;
+        }[];
+      };
+      mark_chat_read: { Args: { other: string }; Returns: undefined };
+      send_reaction: { Args: { reaction: string; target: string }; Returns: undefined };
       app_snapshot: { Args: Record<PropertyKey, never>; Returns: Json };
       block_feed: { Args: Record<PropertyKey, never>; Returns: Json };
       block_user: { Args: { other: string }; Returns: undefined };

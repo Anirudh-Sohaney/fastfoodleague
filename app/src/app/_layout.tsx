@@ -134,6 +134,8 @@ function RootStack() {
           <Stack.Screen name="notifications" />
           <Stack.Screen name="friends" />
           <Stack.Screen name="friend/[id]" />
+          <Stack.Screen name="chats" />
+          <Stack.Screen name="chat/[id]" />
           <Stack.Screen
             name="rivalry/new"
             options={{ presentation: 'modal', animation: reducedMotion ? 'fade' : 'slide_from_bottom' }}

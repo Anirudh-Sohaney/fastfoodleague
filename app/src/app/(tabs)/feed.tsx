@@ -14,11 +14,12 @@ import {
 import Animated, { FadeInDown, SlideOutDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BlockFace, BlockMap } from '@/components/BlockMap';
-import { Bell, ChevronLeft, ChevronRight, List, Moon, Sun, Trophy, UserPlus } from '@/components/icons';
+import { Bell, ChevronLeft, ChevronRight, List, MessageCircle, Moon, Sun, Trophy, UserPlus } from '@/components/icons';
 import { ReportBlockSheet } from '@/components/ReportBlockSheet';
 import { useTabClearance } from '@/components/Screen';
 import { BlockTitle } from '@/components/TabTitles';
 import { Button, EmptyState, IconButton, Press } from '@/components/ui';
+import { useChatList } from '@/data/chat';
 import { POWER_DAY } from '@/data/rules';
 import { useGameplayStore, useStore } from '@/data/store';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
@@ -226,6 +227,7 @@ export default function Feed() {
             )}
           </Press>
         )}
+        <ChatsButton />
         <NotificationsButton />
       </View>
       {!all && <View style={styles.spacer} pointerEvents="none" />}
@@ -245,6 +247,20 @@ export default function Feed() {
       )}
       <ReportBlockSheet userId={menu?.userId ?? null} postId={menu?.postId} onClose={() => setMenu(null)} />
     </View>
+  );
+}
+
+function ChatsButton() {
+  const chats = useChatList();
+  return (
+    <IconButton
+      size={42}
+      fill={colors.surface}
+      icon={MessageCircle}
+      label={chats?.some((c) => c.unread > 0) ? 'Chats, unread messages' : 'Chats'}
+      onPress={() => router.push('/chats')}
+      badge={chats?.some((c) => c.unread > 0)}
+    />
   );
 }
 

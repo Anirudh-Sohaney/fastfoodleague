@@ -20,7 +20,7 @@ import {
   seedStrangers,
 } from './mock';
 import { rivalryLock, type RivalryLock } from './rules';
-import type { Badge, FeedPost, ParsedReceipt, Profile, ReceiptQuote, Rivalry } from './types';
+import type { Badge, FeedPost, ParsedReceipt, Profile, ReactionId, ReceiptQuote, Rivalry } from './types';
 import { useServerData } from './useServerData';
 import type { Boards, RecordCount } from './serverState';
 
@@ -110,7 +110,9 @@ type Store = {
   removeFriend: (id: string) => void | Promise<boolean>;
   block: (id: string) => void | Promise<boolean>;
   unblock: (id: string) => void | Promise<boolean>;
-  report: (targetUserId: string, postId?: string, reason?: string) => void | Promise<boolean>;
+  report: (targetUserId: string, postId?: string, reason?: string, messageId?: string) => void | Promise<boolean>;
+  /** Send a preset reaction to a player on Everyone (one per player a day). */
+  react: (targetUserId: string, reaction: ReactionId) => Promise<boolean>;
   markNotificationsRead: () => void;
   setReminder: (r: Store['reminder']) => void;
   setPushPrefs: (p: Store['pushPrefs']) => void;
@@ -403,6 +405,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     block: (id) => setBlockedIds((b) => (b.includes(id) ? b : [...b, id])),
     unblock: (id) => setBlockedIds((b) => b.filter((x) => x !== id)),
     report: () => {},
+    react: async () => true,
     markNotificationsRead: () => setNotifications((ns) => ns.map((n) => ({ ...n, read: true }))),
     setReminder: (r: { enabled: boolean; hour: number; minute: number }) => {
       setReminder(r);
@@ -613,9 +616,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         return null;
       },
       logReceipt: () => {},
-      report: async (target_user_id, feed_post_id, reason = 'Something else') => {
-        return server.save(() => supabase.from('reports').insert({ target_user_id, feed_post_id, reason }));
+      report: async (target_user_id, feed_post_id, reason = 'Something else', message_id) => {
+        return server.save(() => supabase.from('reports').insert({ target_user_id, feed_post_id, reason, message_id }));
       },
+      react: (target, reaction) => server.mutate('send_reaction', { target, reaction }),
       setReminder: r => {
         const time = r.enabled ? `${String(r.hour).padStart(2,'0')}:${String(r.minute).padStart(2,'0')}` : null;
         void server.save(() => supabase.from('profile_private').update({reminder_time:time}).eq('id',realUserId))

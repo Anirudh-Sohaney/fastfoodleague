@@ -9,16 +9,19 @@ import { Button } from './ui';
 
 const REASONS = ['Fake receipt', 'Mean or harassing', 'Inappropriate name', 'Something else'];
 
-/** Report and Block, reachable from every post and profile. */
+/** Report and Block, reachable from every post, profile and chat message. */
 export function ReportBlockSheet({
   userId,
   postId,
+  messageId,
   onClose,
   onBlocked,
   onRemoved,
 }: {
   userId: string | null;
   postId?: string;
+  /** A chat message from this user: the report keeps a copy of it. */
+  messageId?: string;
   onClose: () => void;
   onBlocked?: () => void;
   /** Friend profiles pass this to offer Remove friend. */
@@ -56,7 +59,7 @@ export function ReportBlockSheet({
         <View>
           <SheetAction
             icon={Flag}
-            label={postId ? 'Report post' : `Report ${name}`}
+            label={messageId ? 'Report message' : postId ? 'Report post' : `Report ${name}`}
             onPress={() => setStep('report')}
           />
           {onRemoved && isFriend ? (
@@ -90,7 +93,7 @@ export function ReportBlockSheet({
               icon={Flag}
               label={r}
               onPress={async () => {
-                if (userId && await store.report(userId, postId, r) === false) return;
+                if (userId && await store.report(userId, postId, r, messageId) === false) return;
                 haptic.success();
                 setStep('done');
               }}

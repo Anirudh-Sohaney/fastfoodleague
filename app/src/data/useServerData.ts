@@ -15,6 +15,8 @@ const friendlyError = (error: unknown) => {
     return 'One rivalry at a time. Refresh and check Rivals.';
   if (/not_test_account/.test(code)) return 'Skip wait is available only for registered test accounts.';
   if (/badge_not_earned/.test(code)) return 'That title is no longer available. Pick an earned badge.';
+  if (/already_reacted/.test(code)) return 'You already sent them a reaction today.';
+  if (/reaction_limit/.test(code)) return 'That’s all your reactions for today.';
   if (/not_found|no_challenge|no_rivalry|no_request/.test(code))
     return 'This is no longer available. Refresh and try again.';
   return 'Couldn’t connect to your league. Check your connection and try again.';

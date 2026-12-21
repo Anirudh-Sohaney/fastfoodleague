@@ -136,9 +136,19 @@ export type ReceiptQuote = {
 export type Notification = {
   id: string;
   /** `logged`: your own receipt, kept as a short log history. */
-  kind: 'friend_request' | 'rivalry' | 'passed' | 'badge' | 'logged';
+  kind: 'friend_request' | 'rivalry' | 'passed' | 'badge' | 'logged' | 'reaction';
   userId: string;
   text: string;
   createdAt: string;
   read: boolean;
 };
+
+/** Preset reactions for players on Everyone. The server holds the same list (`send_reaction`). */
+export const REACTIONS = [
+  { id: 'streak', line: 'Nice streak' },
+  { id: 'coming', line: 'Coming for your spot' },
+  { id: 'grind', line: 'Respect the grind' },
+  { id: 'legend', line: 'Absolute legend' },
+  { id: 'salad', line: 'Eat a vegetable' },
+] as const;
+export type ReactionId = (typeof REACTIONS)[number]['id'];

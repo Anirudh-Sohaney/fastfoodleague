@@ -1,5 +1,6 @@
 // Deep imports keep the bundle to the icons we use. Importing from
 // 'lucide-react-native' itself pulls in all ~2,000 icon modules.
+export { default as ArrowUp } from 'lucide-react-native/icons/arrow-up';
 export { default as Ban } from 'lucide-react-native/icons/ban';
 export { default as Banknote } from 'lucide-react-native/icons/banknote';
 export { default as Bell } from 'lucide-react-native/icons/bell';
@@ -20,9 +21,11 @@ export { default as Flag } from 'lucide-react-native/icons/flag';
 export { default as Flame } from 'lucide-react-native/icons/flame';
 export { default as Globe } from 'lucide-react-native/icons/globe';
 export { default as ImagePlus } from 'lucide-react-native/icons/image-plus';
+export { default as LifeBuoy } from 'lucide-react-native/icons/life-buoy';
 export { default as List } from 'lucide-react-native/icons/list';
 export { default as LocateFixed } from 'lucide-react-native/icons/locate-fixed';
 export { default as LogOut } from 'lucide-react-native/icons/log-out';
+export { default as MessageCircle } from 'lucide-react-native/icons/message-circle';
 export { default as Minus } from 'lucide-react-native/icons/minus';
 export { default as Moon } from 'lucide-react-native/icons/moon';
 export { default as Plus } from 'lucide-react-native/icons/plus';

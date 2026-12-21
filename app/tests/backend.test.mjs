@@ -48,6 +48,7 @@ test('all migrations and Supabase authorization / social scenarios on isolated P
     sql(readFileSync(new URL('./social-scenarios.sql', import.meta.url), 'utf8'));
     sql(readFileSync(new URL('./badge-scenarios.sql', import.meta.url), 'utf8'));
     sql(readFileSync(new URL('./receipt-scenarios.sql', import.meta.url), 'utf8'));
+    sql(readFileSync(new URL('./chat-scenarios.sql', import.meta.url), 'utf8'));
     // Check SQL identity against the shared TypeScript module on aliases and edge spellings.
     const { chainKey, chainName, KNOWN } = await import('../src/lib/chains.ts');
     const names = KNOWN.flatMap(([display, ...aliases]) => [

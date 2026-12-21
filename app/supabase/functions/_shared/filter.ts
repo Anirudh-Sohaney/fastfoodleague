@@ -96,3 +96,44 @@ export function oldEnough(birthYear: number, now = new Date()): boolean {
   const thisYear = now.getUTCFullYear();
   return birthYear >= thisYear - 100 && thisYear - birthYear - 1 >= MIN_AGE;
 }
+
+// ---------- Chat messages (send-message) ----------
+// Slurs and hate words only. Mild swearing between friends is allowed; the AI check handles
+// threats, harassment and sexual content in context. Lists are in normalized (squashed) form.
+const CHAT_PATTERNS = [/nig(a|ah|uh|[aeiouy]r|r)/, /fagot/, /retard/, /trany/, /wetback/, /beaner/];
+const CHAT_WORDS = ['fag', 'fags', 'kike', 'kikes', 'spic', 'spics', 'chink', 'chinks', 'dyke', 'dykes',
+  'gok', 'goks', 'kys', 'heil'];
+// Phrases checked across word gaps.
+const CHAT_PHRASES = [/kil(yo|u)u?r?self/, /kilyoself/];
+// Real words that contain a pattern above.
+const CHAT_ALLOWED = /nigeri|retardan/g;
+
+const LINK = /\b(?:https?:\/\/|www\.)|\b[a-z0-9-]+\s?(?:\.|\(dot\)|\[dot\])\s?(?:com|net|org|io|gg|app|ly|link|xyz|tv|info|site|online|live)\b/i;
+const EMAIL = /[^\s@]+@[^\s@]+\.[a-z]{2,}/i;
+// Seven or more digits, allowing spaces, dots, dashes and brackets between them.
+const PHONE = /(?:\d[\s().-]*){7,}/;
+const HANDLE = /\b(?:snap ?chat|snap me|my snap|add me on|insta ?gram|my insta|discord|telegram|whats ?app|kik|tik ?tok|only ?fans|wickr|cash ?app|venmo)\b/i;
+
+function slurIn(squashed: string): boolean {
+  const s = squashed.replace(CHAT_ALLOWED, '');
+  return CHAT_WORDS.includes(s) || CHAT_PATTERNS.some((re) => re.test(s));
+}
+
+/** Why a chat message can't be sent ('slur' or 'contact'), or '' when it passes the word checks. */
+export function checkMessage(text: string): '' | 'slur' | 'contact' {
+  const tokens = text.split(/\s+/).filter(Boolean);
+  if (tokens.some((t) => slurIn(normalize(t)))) return 'slur';
+  // Spaced-out letters ("n i g g a") count as one word.
+  let run = '';
+  for (const t of [...tokens, '']) {
+    const n = normalize(t);
+    if (n.length === 1) run += n;
+    else {
+      if (run.length >= 3 && slurIn(run.replace(/([a-z])\1+/g, '$1'))) return 'slur';
+      run = '';
+    }
+  }
+  if (CHAT_PHRASES.some((re) => re.test(normalize(text)))) return 'slur';
+  if (LINK.test(text) || EMAIL.test(text) || PHONE.test(text) || HANDLE.test(text)) return 'contact';
+  return '';
+}

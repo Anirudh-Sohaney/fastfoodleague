@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { Ellipsis, Swords } from '@/components/icons';
+import { Ellipsis, MessageCircle, Swords } from '@/components/icons';
 import { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { ProfileHeader, StatStrip, StatTile } from '@/components/ProfileParts';
@@ -50,7 +50,14 @@ export default function FriendProfile() {
   return (
     <StackScreen
       right={
-        <IconButton icon={Ellipsis} label={`More options for ${person.firstName}`} onPress={() => setMenu(true)} />
+        <View style={styles.actions}>
+          <IconButton
+            icon={MessageCircle}
+            label={`Message ${person.firstName}`}
+            onPress={() => router.push({ pathname: '/chat/[id]', params: { id: person.id } })}
+          />
+          <IconButton icon={Ellipsis} label={`More options for ${person.firstName}`} onPress={() => setMenu(true)} />
+        </View>
       }
       footer={
         live ? null : lock ? (
@@ -115,6 +122,7 @@ export default function FriendProfile() {
 }
 
 const styles = StyleSheet.create({
+  actions: { flexDirection: 'row' },
   money: { flexDirection: 'row', gap: space.md, marginTop: space.md },
   h2h: { padding: space.lg, gap: space.md, marginTop: space.md },
   h2hTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },

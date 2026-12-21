@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { Crown, Flame, Search, Trophy, UserPlus } from '@/components/icons';
+import { Check, Crown, Flame, Search, Trophy, UserPlus } from '@/components/icons';
 import { Fragment, memo, useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { Animated, Platform, StyleSheet, Text, View } from 'react-native';
 import { HallOfShameHeader } from '@/components/HallOfShameHeader';
@@ -14,9 +14,10 @@ import { Avatar, Button, Divider, EmptyState, Press } from '@/components/ui';
 import { byPoints, everyoneLeaderboard, periodPoints as pointsFor, rankMoves, type Period } from '@/data/mockServer';
 import { STREAK_FIRE, STREAK_SHOW, VISIT_CAP_CENTS } from '@/data/rules';
 import { useGameplayStore } from '@/data/store';
-import type { AvatarTone, EveryoneBoard, Photo, PublicCard } from '@/data/types';
+import { REACTIONS, type AvatarTone, type EveryoneBoard, type Photo, type PublicCard, type ReactionId } from '@/data/types';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { commas } from '@/lib/format';
+import { haptic } from '@/lib/haptics';
 import { colors, fonts, outline, radius, space, type } from '@/theme/tokens';
 
 type Which = 'friends' | 'everyone';
@@ -624,6 +625,7 @@ const PublicCardSheet = memo(function PublicCardSheet({ ref, onReport }: { ref: 
           <View style={styles.cardBadges}>
             <PlayerBadges id={shown.id} label={false} />
           </View>
+          <Reactions key={shown.id} target={shown.id} username={shown.username} />
           <Button label="Report or block" variant="soft" onPress={() => { reportNext.current = shown.id; close(); }} style={{ alignSelf: 'stretch' }} />
         </View>
       ) : null}
@@ -631,7 +633,66 @@ const PublicCardSheet = memo(function PublicCardSheet({ ref, onReport }: { ref: 
   );
 });
 
+/** Preset lines for strangers: the only way to reach someone on Everyone. One per player a day. */
+function Reactions({ target, username }: { target: string; username: string }) {
+  const { react } = useGameplayStore();
+  const [busy, setBusy] = useState<ReactionId | null>(null);
+  const [sent, setSent] = useState<ReactionId | null>(null);
+  const send = async (id: ReactionId) => {
+    if (busy || sent) return;
+    setBusy(id);
+    const ok = await react(target, id);
+    setBusy(null);
+    if (ok) {
+      haptic.success();
+      setSent(id);
+    }
+  };
+  return (
+    <View style={styles.reactions}>
+      <View style={styles.reactionChips} accessibilityRole="radiogroup" accessibilityLabel={`Send @${username} a reaction`}>
+        {REACTIONS.map((r) => {
+          const on = sent === r.id;
+          const off = (!!sent && !on) || (!!busy && busy !== r.id);
+          return (
+            <Press
+              key={r.id}
+              onPress={() => send(r.id)}
+              disabled={!!sent || !!busy}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: on, disabled: !!sent || !!busy, busy: busy === r.id }}
+              accessibilityLabel={on ? `Sent: ${r.line}` : `Send “${r.line}”`}
+              style={[styles.reaction, on && styles.reactionOn, off && styles.reactionOff]}
+            >
+              {on ? <Check size={14} color={colors.surface} strokeWidth={3} /> : null}
+              <Text style={[type.chip, { fontSize: 13 }, on && { color: colors.surface }]}>{r.line}</Text>
+            </Press>
+          );
+        })}
+      </View>
+      <Text style={[type.bodySmall, styles.reactionNote]}>
+        {sent ? 'Sent. It’s in their notifications.' : `Send @${username} a reaction. One a day.`}
+      </Text>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  reactions: { alignSelf: 'stretch', gap: space.sm, marginTop: space.xs },
+  reactionChips: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: space.sm },
+  reaction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xs,
+    minHeight: 40,
+    paddingHorizontal: space.md,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+    ...outline,
+  },
+  reactionOn: { backgroundColor: colors.text },
+  reactionOff: { opacity: 0.4 },
+  reactionNote: { textAlign: 'center' },
   // Hidden but kept mounted, so it doesn't rebuild when shown again.
   offstage: { display: 'none' },
   switch: { marginBottom: space.lg },
