@@ -108,6 +108,14 @@ export default function Log() {
     }
     if (!picture) return unreadable();
     const read = await readPhoto(picture.uri);
+    if (read === 'unavailable') {
+      return show({
+        title: 'Scanning isn’t in this version',
+        body: 'Expo Go can’t read receipts. Logging works in the full app, coming soon on TestFlight.',
+        action: 'OK',
+        onPress: rescan,
+      });
+    }
     if (!read?.parsed.ok) return unreadable();
     readRef.current = { receipt: read.parsed.receipt, text: read.text, photo: { uri: picture.uri, width: picture.width } };
     setReceipt(toParsed(read.parsed.receipt));

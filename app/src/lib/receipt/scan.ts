@@ -35,14 +35,23 @@ export async function previewMultiplier(): Promise<number> {
 }
 
 /**
- * Read a photo on the phone. null when ML Kit isn't in this build (an older dev build) or found
- * no text. `text` is the receipt row by row, which the server's format check reads.
+ * Read a photo on the phone. 'unavailable' when ML Kit isn't in this build (Expo Go, or an older
+ * dev build); null when it found no text. `text` is the receipt row by row, which the server's
+ * format check reads.
  */
-export async function readPhoto(uri: string, now = new Date()): Promise<{ parsed: ParseResult; text: string } | null> {
-  let lines: OcrLine[];
+export async function readPhoto(
+  uri: string,
+  now = new Date(),
+): Promise<{ parsed: ParseResult; text: string } | null | 'unavailable'> {
+  let recognizeText: typeof import('@infinitered/react-native-mlkit-text-recognition').recognizeText;
   try {
     // Loaded on first use so a build without the native module still opens the camera.
-    const { recognizeText } = await import('@infinitered/react-native-mlkit-text-recognition');
+    ({ recognizeText } = await import('@infinitered/react-native-mlkit-text-recognition'));
+  } catch {
+    return 'unavailable';
+  }
+  let lines: OcrLine[];
+  try {
     const result = await recognizeText(uri);
     lines = result.blocks.flatMap((b) => b.lines.map((l) => ({ text: l.text, frame: l.frame, words: l.elements.map((e) => e.frame) })));
   } catch {
