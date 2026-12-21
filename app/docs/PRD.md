@@ -4,7 +4,7 @@ Dec 10, 2026 · Aarush Gupta · restructured Dec 20, 2026
 
 > The source of truth for what the app is and how it behaves. Edit this file in place (never a copy) when the plan changes, commit it on its own as `docs: …`, and get it onto `main` so every worktree and agent sees it.
 
-**Contents:** 1 Product · 2 Status and remaining work · 3 Tech stack · 4 Design system · 5 Screens · 6 Game rules · 7 Receipt pipeline and fake receipt defense · 8 Backend reference · 9 Safety, privacy and store requirements · 10 Launch roadmap · 11 Acceptance checks · 12 Rules for agents
+**Contents:** 1 Product · 2 Status and remaining work · 3 Tech stack · 4 Design system · 5 Screens · 6 Game rules · 7 Receipt pipeline and fake receipt defense · 8 Backend reference · 9 Safety, privacy and store requirements · 10 Launch and post-launch roadmap · 11 Acceptance checks · 12 Rules for agents
 
 ---
 
@@ -540,6 +540,52 @@ A development build still loads code from the Mac running `npx expo start`; ever
 6. **Updates:** JavaScript-only changes ship over the air with `eas update` (picked up on next open, no review). Native changes (new native packages, permissions, the icon) need a new build and review.
 
 **Android** follows the same steps through Google Play: $25 one-time developer account, internal testing track instead of TestFlight, then review.
+
+### Receipt experience before launch
+
+Keep the launch rules in sections 6–7. Test the full journey on real paper, from opening the scanner to seeing the result. Aim for under 10 seconds on a typical successful scan. This is a proposed target, not a measured result. Record first-try accuracy, rescans, abandoned attempts and time spent capturing, reading, confirming and submitting. Use aggregate diagnostics without storing extra receipt content.
+
+- Test long, faded, folded and glare-covered receipts, cash payments with change, and totals printed on the next line. Compare the preview with the paper, including restaurant, purchase date, time and final total. Itemized details can help verification but users shouldn't have to enter their order.
+- If a field is missing locally, guide the retake (“Include the date and time near the top”). Keep server verification failures generic. Check that cash tendered never replaces the actual total when a label is unclear.
+- If photo preparation is slow, test preparing the JPEG locally during confirmation. Wait for **Log it** to upload. Preserve retry without a retake for connection errors, server verification and duplicate protection.
+
+### Post-launch updates to evaluate (Dec 21, 2026)
+
+These are separate release ideas for after launch. They do not change MVP behavior, acceptance criteria or shipping dates. Choose timing from beta feedback and give each major update its own announcement. Measure whether groups keep logging over several weeks, including people who only open FFL when they have a receipt.
+
+#### Restaurant ownership
+
+- Each chain on your Block gets a rooftop flag with the profile photo of whoever has the most counted visits among you and your current friends over the rolling last 30 days. Use an avatar fallback. Keep the 7-day activity feed separate from the 30-day ranking.
+- Tap the flag for that chain’s visit leaderboard. Tap the building for recent activity as usual. Keep the incumbent on a tie. Decide how to resolve an initial tie before release. No qualifying visits means no flag.
+- Lower the old flag and raise the new one when the lead changes. Transfer the chain-specific owner badge immediately, including when visits age out or are removed. Multiple flags are possible. Keep ownership scoped to the viewer’s friend group since different Blocks can have different leaders. No points, multipliers or other competitive benefits.
+
+#### Walking friends
+
+- Only accepted friends walk the fictional streets. Tap one to open their profile. Use illustrated characters with optional customization. Their movement never represents real locations.
+- Show boxing gloves during a rivalry with you, a crown for the weekly friends leader, and a flame trail during Power Day. Consider a championship belt, streak accessories and a moving box for new friends. Accessories follow current status.
+- Friends can wave, enter shops or walk out with a bag. Rivals can shadowbox. Keep signs and flags tappable, simplify the scene at low zoom and offer still poses with Reduce Motion.
+
+#### Receipt reminders and easier logging
+
+- Explore optional on-device geofences around supported restaurants. After a short stay, a local reminder can open the scanner directly. Limit repeat alerts, avoid drive-by triggers and test missed or delayed alerts. Never store or share location history. Keep logging fully usable without location permission.
+- Evaluate digital receipts, email imports and automatic transaction detection separately. Check consent, coverage, proof of purchase and duplicate handling across sources. A transaction alone may lack item details. Keep the camera available.
+
+#### Scoring and streak experiments
+
+- Compare the launch formula with alternatives using historical counted visits before changing live scores. Look at spending versus rank, repeat winners, lower-ranked player retention and split orders. Preserve historical results.
+- Candidate A gives 10 points once per qualifying purchase day plus 0.5 points per dollar on up to $30 of combined daily spending. Candidate B applies diminishing returns to daily spending (2 points per dollar for the first $5, then 1 point per dollar for the next $5, 0.5 for the next $10 and 0.25 for the next $10, then zero). Candidate C gives equal points per qualifying day regardless of spending.
+- Consider a weekly limit on scoring days. Decide rounding, day boundaries, late receipts and interaction with Power Days before choosing a formula. Small daily streak multipliers are an open question because they could increase pressure to spend. Streaks remain cosmetic at launch.
+
+#### Seasons, discoveries and collectibles
+
+- Try a six-week season with fresh standings, themed decorations, accessories and a shareable recap of restaurants, rivalries, flags and badges. Preserve all-time standings and past seasons. A season boundary is a natural time to introduce a tested scoring change.
+- Hide encounters in existing scenery, including a raccoon, a UFO, a streetlight blackout and a pond creature. Later explore weather, seasonal events and hidden landmarks in the outskirts. Discoveries should work on small Blocks.
+- Separate permanent collectible badges from temporary titles and ownership. Examples include Fry Heist (find the raccoon in three places), By a Fry (win by one point without a forfeit), Lights Out (trigger the blackout), Takeout (spot the UFO), Déjà Vu (repeat a nonzero final score against the same rival) and First Frost (build the seasonal snowman). Hide secret requirements until discovery, show actual ownership percentages and let players pin three favorites. Cosmetic only.
+
+#### Local partnerships and gift cards
+
+- Pilot donated gift cards with a local restaurant when there is an active local audience. Explore a sponsored storefront, limited badge, optional discount and seasonal event. Support independent restaurant identities before promising a local storefront. Report only aggregate engagement and redemptions. Donated cards are a reward budget, not revenue.
+- Keep real-world rewards independent of spending, visit frequency, streaks, flags and leaderboard position. Explore free trivia, creative events or Block discoveries that require no purchase. Confirm sponsor commitments, eligibility, age protections, promotion rules, platform requirements and fraud controls before announcing prizes.
 
 ---
 
