@@ -67,6 +67,12 @@
         "projectId": "3630ae73-21f7-4d3f-a334-b08ab74ab398"
       }
     },
-    "owner": "f1res-team"
+    "owner": "f1res-team",
+    "runtimeVersion": {
+      "policy": "sdkVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/3630ae73-21f7-4d3f-a334-b08ab74ab398"
+    }
   }
 }
