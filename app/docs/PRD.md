@@ -58,8 +58,9 @@ Status as of December 20, 2026. Only unfinished work goes in "Remaining work"; r
    - Create the AWS account and an IAM user allowed only `rekognition:DetectModerationLabels`; add `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_REGION` as Edge Function secrets.
    - Deploy `set-avatar` (not deployed yet) and test a real upload on the device. Until then it refuses every photo (fails closed).
 
-4. **Friends chat and reactions — live, untested on the device.** Decided December 20, 2026: one-on-one friends chat and preset reactions on Everyone (section 6). Migration `20261221000000_chat.sql` applied and `send-message` deployed with `OPENAI_API_KEY` set, December 20, 2026.
-   - Test chat and reactions on the device with two real accounts.
+4. **Friends chat and reactions — live; chat tested, reactions untested.** Decided December 20, 2026: one-on-one friends chat and preset reactions on Everyone (section 6). Migration `20261221000000_chat.sql` applied and `send-message` deployed with `OPENAI_API_KEY` set, December 20, 2026.
+   - Chat tested on the device with two real accounts, December 20, 2026.
+   - Test reactions on the device: send one from Board → Everyone and check it arrives in the other account's notifications.
 
 **Before launch:**
 
