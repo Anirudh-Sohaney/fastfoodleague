@@ -341,11 +341,20 @@ function Side({
 function ChallengeStakes({ days }: { days: number }) {
   return (
     <View style={styles.stakesLine} accessible accessibilityLabel={`${rivalryLength(days)}, winner gets a Power Day`}>
-      <Text style={type.bodySmall}>{rivalryLength(days)} · winner gets a </Text>
-      <PowerDayText style={styles.stakesPower} label="Power Day" onLight />
+      {/* Separate chunks so a narrow card breaks between phrases, never leaving "a" alone. */}
+      <Text style={type.bodySmall}>{rivalryLength(days)} ·</Text>
+      <Text style={type.bodySmall}>winner gets</Text>
+      <View style={styles.stakesChunk}>
+        <Text style={type.bodySmall}>a</Text>
+        <PowerDayText style={styles.stakesPower} label="Power Day" onLight />
+      </View>
     </View>
   );
 }
+
+/** One space in JetBrains Mono at bodySmall size (0.6 em), so chunked text keeps normal word spacing. */
+const CHAR = type.bodySmall.fontSize * 0.6;
+
 
 const styles = StyleSheet.create({
   hero: { borderRadius: radius.hero },
@@ -364,7 +373,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', backgroundColor: colors.text,
     paddingVertical: space.md, paddingHorizontal: space.xs,
   },
-  stakesLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' },
+  stakesLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: CHAR },
+  stakesChunk: { flexDirection: 'row', alignItems: 'center', columnGap: CHAR },
   stakesPower: { ...type.bodySmall, fontFamily: fonts.medium },
   stakesText: { ...type.label, fontSize: 12, textAlign: 'center', color: colors.surface, flex: 1 },
   power: { borderColor: colors.textMuted, borderLeftWidth: 1, borderRightWidth: 1 },
