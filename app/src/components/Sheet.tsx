@@ -1,5 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { Animated, Easing, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Animated, Easing, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, floatingShadow, outline, radius, space, type } from '@/theme/tokens';
 import { Press, type Icon } from './ui';
@@ -10,16 +10,21 @@ export function Sheet({
   onClose,
   title,
   children,
+  onHidden,
 }: {
   visible: boolean;
   onClose: () => void;
   title?: string;
+  /** Runs once the sheet has fully gone. Open the next sheet here: iOS can't present one modal while another is still dismissing. */
+  onHidden?: () => void;
   children: ReactNode;
 }) {
   const insets = useSafeAreaInsets();
   const y = useState(() => new Animated.Value(600))[0];
   const fade = useState(() => new Animated.Value(0))[0];
   const [mounted, setMounted] = useState(visible);
+  const hidden = useRef(onHidden);
+  useEffect(() => { hidden.current = onHidden; });
 
   if (visible && !mounted) setMounted(true);
 
@@ -34,12 +39,16 @@ export function Sheet({
       Animated.parallel([
         Animated.timing(y, { toValue: 600, duration: 160, easing: Easing.in(Easing.cubic), useNativeDriver: true }),
         Animated.timing(fade, { toValue: 0, duration: 140, useNativeDriver: true }),
-      ]).start(() => setMounted(false));
+      ]).start(() => {
+        setMounted(false);
+        // iOS reports this from the Modal's onDismiss, once the native view is really gone.
+        if (Platform.OS !== 'ios') hidden.current?.();
+      });
     }
   }, [visible, mounted, y, fade]);
 
   return (
-    <Modal transparent visible={mounted} onRequestClose={onClose} statusBarTranslucent animationType="none">
+    <Modal transparent visible={mounted} onRequestClose={onClose} onDismiss={onHidden} statusBarTranslucent animationType="none">
       <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim, opacity: fade }]}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close" />
       </Animated.View>

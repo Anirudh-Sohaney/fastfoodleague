@@ -599,8 +599,15 @@ const PublicCardSheet = memo(function PublicCardSheet({ ref, onReport }: { ref: 
   const [shown, setShown] = useState<PublicCard | null>(null);
   useImperativeHandle(ref, () => ({ open: (card) => { setShown(card); setOpen(true); } }), []);
   const close = useCallback(() => setOpen(false), []);
+  // Report or block opens only after this sheet is gone: two modals at once freeze iOS.
+  const reportNext = useRef<string | null>(null);
+  const hidden = useCallback(() => {
+    const id = reportNext.current;
+    reportNext.current = null;
+    if (id) onReport(id);
+  }, [onReport]);
   return (
-    <Sheet visible={open} onClose={close}>
+    <Sheet visible={open} onClose={close} onHidden={hidden}>
       {shown ? (
         <View style={styles.cardSheet}>
           <StreakAvatar name={shown.username} tone={shown.avatarTone} size={88} streak={shown.streak} animate />
@@ -617,7 +624,7 @@ const PublicCardSheet = memo(function PublicCardSheet({ ref, onReport }: { ref: 
           <View style={styles.cardBadges}>
             <PlayerBadges id={shown.id} label={false} />
           </View>
-          <Button label="Report or block" variant="soft" onPress={() => { close(); onReport(shown.id); }} style={{ alignSelf: 'stretch' }} />
+          <Button label="Report or block" variant="soft" onPress={() => { reportNext.current = shown.id; close(); }} style={{ alignSelf: 'stretch' }} />
         </View>
       ) : null}
     </Sheet>
