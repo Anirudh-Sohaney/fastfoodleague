@@ -28,9 +28,11 @@ Fast Food League is a social iPhone and Android app. Friends log their fast food
 - 1v1 rivalries with a Power Day prize
 - A daily reminder notification
 - Profile photos (friends only, moderated)
+- Friends chat: one-on-one text chat between accepted friends, filtered and moderated on the server
+- Reactions: preset lines anyone can send to a player on the Everyone board (no free text with strangers)
 - Report, block and in-app account deletion
 
-**Out of scope for the MVP (do not build):** bank linking (Teller, Plaid); real-world prizes or gift cards; email receipt forwarding; location-based reminders; Power Hours (later); seasons and leaderboard resets; Receipt Court; Clean Streak leaderboard; dark theme; houses or group-vs-group; school, city or regional leaderboards (maybe later); year-end "Fast Food Wrapped".
+**Out of scope for the MVP (do not build):** global or group chat; chat with non-friends; photos, voice or links in chat; rivalry trash-talk threads (maybe later); bank linking (Teller, Plaid); real-world prizes or gift cards; email receipt forwarding; location-based reminders; Power Hours (later); seasons and leaderboard resets; Receipt Court; Clean Streak leaderboard; dark theme; houses or group-vs-group; school, city or regional leaderboards (maybe later); year-end "Fast Food Wrapped".
 
 ---
 
@@ -56,16 +58,19 @@ Status as of December 20, 2026. Only unfinished work goes in "Remaining work"; r
    - Create the AWS account and an IAM user allowed only `rekognition:DetectModerationLabels`; add `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_REGION` as Edge Function secrets.
    - Deploy `set-avatar` (not deployed yet) and test a real upload on the device. Until then it refuses every photo (fails closed).
 
+4. **Friends chat and reactions — live, untested on the device.** Decided December 20, 2026: one-on-one friends chat and preset reactions on Everyone (section 6). Migration `20261221000000_chat.sql` applied and `send-message` deployed with `OPENAI_API_KEY` set, December 20, 2026.
+   - Test chat and reactions on the device with two real accounts.
+
 **Before launch:**
 
-4. **Receipt anti-cheat, phase 2.** Phase 1 is fine for a friends beta. The gap: the server trusts the text the phone sends, so someone who skips the app can send a real photo with made-up text that adds up. Do these in order; tampering rejects then count as strikes:
+5. **Receipt anti-cheat, phase 2.** Phase 1 is fine for a friends beta. The gap: the server trusts the text the phone sends, so someone who skips the app can send a real photo with made-up text that adds up. Do these in order; tampering rejects then count as strikes:
    1. **Device attestation (check 2):** Apple App Attest and Google Play Integrity, both free. Rejects anything not sent by the real app, which blocks typed fake text and uploaded AI images in one step.
    2. **Server read (check 5, the `serverRead` slot in `submit-receipt`):** AWS Textract AnalyzeExpense (store, date, items, total), on the same AWS account as Rekognition. Reject when it disagrees with the phone. It reads text only; it can't tell a real photo from an AI-made one.
    3. **Recapture detection (check 9):** catches a photo of a screen, for example an AI receipt shown on another phone (moiré, pixel grid, glare, no paper texture). Attestation and the server read both miss this.
    4. **Location check (optional, needs a product decision):** when the camera opens, confirm the phone is near a real restaurant of that chain. Cheap and strong, but it asks for location permission, which the app avoids today (section 9). Never store or show the location.
    5. **AI-image detection (check 10):** only if cheating still gets through.
-5. **Push notifications** for friend logs and rivalries: push tokens, sending from the server, saving the Settings toggles.
-6. **Launch prep:** Sentry; update the outdated Expo packages `expo-doctor` reports; TestFlight build; store listings, age rating and screenshots; a fixed-code review account for Apple (section 10).
+6. **Push notifications** for friend logs, rivalries and chat messages: push tokens, sending from the server, saving the Settings toggles.
+7. **Launch prep:** Sentry; update the outdated Expo packages `expo-doctor` reports; TestFlight build; store listings, age rating and screenshots; a fixed-code review account for Apple (section 10).
 
 ---
 
@@ -177,7 +182,7 @@ A fictional illustrated neighborhood.
 - **Selected shop:** its visits with names, dates, times and points.
 - **All activity:** visits, badges and rivalry results, newest first.
 - **Active rivalry strip** after the posts; tap it to open Rivals.
-- **Actions:** swipe to coast, touch to stop, pinch or +/− to zoom, recenter on the selected shop; tap a shop or use the arrows to browse; switch day/night; open notifications. Tap a post for the friend's profile; long-press for Report and Block.
+- **Actions:** swipe to coast, touch to stop, pinch or +/− to zoom, recenter on the selected shop; tap a shop or use the arrows to browse; switch day/night; open chats (dot when unread) and notifications. Tap a post for the friend's profile; long-press for Report and Block.
 - **Empty (no friends):** "Nobody's eaten. Suspicious." with Invite friends, plus "See who's on the app", which opens the Board.
 
 ### Board: Hall of Shame (`/(tabs)/board`)
@@ -187,7 +192,7 @@ A fictional illustrated neighborhood.
 - **Podium** (left to right #2, #1, #3): avatar, name, and a block with the big rank number and points. #1 has the tallest red block, a crown and the streak line ("14 day streak"); #2 is mustard, #3 cream.
 - **Rows from #4** in one outlined card: rank, avatar, name ("Jake" on Friends, "@jakeyb" on Everyone) with the streak flame, rank movement since yesterday (green "▲2", red "▼1" or "–"), points.
 - **Own row** is highlighted. Off screen, a floating card pins above the tab bar: "#2,006 · You", "Log 1 receipt to climb" (the fewest $30 visits that would pass the next player), points and a red progress bar toward the next rank.
-- Friends ends with a "Find your friends" search pill. Friends: tap for the profile. Everyone: tap for the public card, long-press for Report and Block.
+- Friends ends with a "Find your friends" search pill. Friends: tap for the profile. Everyone: tap for the public card (with reactions and "Report or block"), long-press for Report and Block.
 - **Empty Friends board:** "A league of one. Invite people." with Invite people, or after the user shared their link or sent a request, "Invites sent. Now we wait." with Invite more people. Both add "See where you rank on Everyone".
 
 ### Log: camera (`/log`, full-screen modal)
@@ -216,7 +221,9 @@ A fictional illustrated neighborhood.
 
 - **Welcome / sign-in / sign-up** (`/(auth)/welcome`): mustard background, a Sign in / Sign up switch with a sliding red pill, the logo, first name and email fields, then Google and Apple buttons (hidden for real accounts until they work). Then `/email` (code), `/birth-year` and `/username`; `/auth` is where the email link lands. Auth rules are in section 6.
 - **First-run invite:** the first screen of a brand-new account, shown in place of the tabs (no route, so sign-up lands on it in one transition). Title "Bring your crew", a line explaining the Hall of Shame is just you and your friends and that until they join you're ranked against everyone, then the invite link (Share, Copy) and username search. No back button. Footer "Skip for now" until the user shares, copies or sends a request, then "Done". Both go to the Feed. Returning sign-ins skip it.
-- **Friend profile** (`/friend/[id]`): avatar, title, name; stat strip (points, rank, record against you, run count and top chain); tiles for total spent and spent per run; the live head-to-head if you're rivals. Challenge button (or the lock reason), menu with Report and Block.
+- **Friend profile** (`/friend/[id]`): avatar, title, name; stat strip (points, rank, record against you, run count and top chain); tiles for total spent and spent per run; the live head-to-head if you're rivals. Challenge button (or the lock reason), a Message button in the header, menu with Report and Block.
+- **Chats** (`/chats`): friends you've messaged, newest first, each with the last line and an unread dot; then the rest of your friends under "Start a chat". No friends: "Nobody to talk to. Yet." with Add friends.
+- **Chat** (`/chat/[id]`): friend's avatar and name (tap for the profile), menu with Report and Block. Messages newest at the bottom, a time label when 15 minutes pass between messages, a composer pinned above the keyboard with a counter near 300 characters. Long-press a friend's message to report it. A refused message stays in the composer with the reason underneath.
 - **New rivalry** (`/rivalry/new`, modal), three steps that slide like a stack:
   1. "Who's your rival?": pick a friend or a player from Everyone (skipped when started from a profile). See Rivalries for who can be picked.
   2. "How long?": 3 days, 1 week (default) or 2 weeks.
@@ -266,7 +273,7 @@ Two boards. Friends is where people know each other; Everyone exists so nobody s
 - Each row is a **public card** only: avatar color and initial, username, title, rank, movement, points, streak, earned badges. Never first name, birth year, visits, chains, times, spend or feed activity. Tapping opens the card larger; there is no full profile for non-friends.
 - Long-press for Report and Block. Blocked users are hidden from each other here too.
 - Settings switch "Show me on the Everyone leaderboard" (on by default) removes the user from everyone else's view; they still see their own rank.
-- Anyone on Everyone can be challenged to a rivalry. No messaging. Friend requests go through username search and invite links.
+- Anyone on Everyone can be challenged to a rivalry. No messaging with strangers, only reactions (below). Friend requests go through username search and invite links.
 - Usernames are public here, so the server-side username filter (`validate-profile`) is a launch blocker.
 
 ### Streaks
@@ -335,6 +342,26 @@ Six badges, awarded only by the server from counted visits. Earning one posts "e
 - Every logged receipt also adds a notification for its owner ("You logged Taco Bell · $12.47 · +12 pts"), created already read so the bell stays quiet. Tapping it opens The Block.
 - In-app notifications expire after 7 days, unread or not, and stop counting toward the bell.
 - Long-press any post for Report and Block.
+
+### Friends chat
+
+- One-on-one, text only, between accepted friends. No group or global chat, no photos, voice or links.
+- Messages are written only by the `send-message` Edge Function, which refuses (in order):
+  1. Not friends (including blocked pairs): "You can only message friends."
+  2. Over the limits: 300 characters; 20 messages a minute; after 5 refused messages in 10 minutes, sending pauses for 10 minutes ("Chat is paused for a few minutes.").
+  3. Slurs and hate words, using the same normalization as the username filter (look-alikes, repeats, spaced-out letters). Mild swearing between friends is allowed.
+  4. Contact info: links, emails, phone numbers and "add me on" app handles (Snapchat, Instagram, Discord and so on): "Links, numbers and social handles can't be sent." This stops a stranger who got accepted from moving someone to another app.
+  5. AI check: OpenAI's free Moderation API (`omni-moderation-latest`). A flagged message is refused ("That message can't be sent. Keep it friendly."), except self-harm and self-harm intent: those are delivered, because a friend asking for help should get through, and the sender sees a note pointing to 988 (call or text). Self-harm instructions are refused. If the check is configured but fails, the message isn't sent ("Couldn't send. Try again."). Without `OPENAI_API_KEY`, steps 1 to 4 still run.
+- Every refusal is logged in `message_rejections` (sender, recipient, step and AI categories, never the text).
+- Messages are deleted after 30 days. Unfriending or blocking hides the whole conversation from both people at once; it's gone for good when the messages expire.
+- Long-press a friend's message for Report: the report stores a copy of that message, so it survives the 30-day expiry. Report and Block are also in the chat menu.
+- Unread: a dot on the Feed's chat button and on each conversation. Opening a conversation marks it read. No read receipts or typing indicator.
+
+### Reactions (Everyone)
+
+- The public card on Everyone has five preset lines: "Nice streak", "Coming for your spot", "Respect the grind", "Absolute legend", "Eat a vegetable". No free text with strangers.
+- `send_reaction(target, reaction)` adds a notification for the target ("@jakeyb sent you “Coming for your spot”"). One reaction per player a day, 20 a day in total. Not to yourself, blocked pairs, or players hidden from Everyone (unless you're friends).
+- Unwanted reactions: Report or Block the sender from the card.
 
 ### Profile photos
 
@@ -440,10 +467,12 @@ Supabase project `lenqylmflwujsmzgdcid`. Migrations in `supabase/migrations/`, E
 | `strikes` | `id`, `user_id`, `visit_id`, `reason`, `created_at` | Nobody (admin) | Server only |
 | `feed_posts` | `id`, `visit_id`, `user_id`, `kind` (logged, badge, rivalry_result), `created_at` | Self and friends, excluding blocks with the author or either rivalry participant; app reads the last 7 days via `block_feed` | Server only |
 | `discovered_shops` | `user_id`, `chain_key`, `chain`, `discovery_order` | Self | `block_feed` appends first appearances; removed only with the account |
-| `notifications` | `id`, `recipient_id`, `kind`, `actor_id`, `subject_id`, `text`, `created_at`, `read_at` | Self, excluding blocked actors; last 7 days | Server triggers (friend requests/accepts, rivalry challenges/accepts/endings/forfeits, badges, own logs); `mark_notifications_read` |
+| `notifications` | `id`, `recipient_id`, `kind` (adds `reaction`), `actor_id`, `subject_id`, `text`, `created_at`, `read_at` | Self, excluding blocked actors; last 7 days | Server triggers (friend requests/accepts, rivalry challenges/accepts/endings/forfeits, badges, own logs); `mark_notifications_read` |
 | `badges` / `user_badges` | `id`, `name`, `description` / `user_id`, `badge_id`, `earned_at`, `expires_at` | Friends (others via `player_badges`) | Server only |
 | `rivalries` | `id`, `challenger_id`, `opponent_id`, `status` (pending, active, done), `days` (3, 7, 14), `starts_at`, `ends_at`, `challenger_points`, `opponent_points`, `winner_id`, `forfeited_by` | Both parties; once accepted, friends of either when the two are friends | `create_rivalry`, `respond_rivalry`, `forfeit_rivalry`, `settle_rivalries` |
-| `reports` | `id`, `reporter_id`, `target_user_id`, `visit_id`, `feed_post_id`, `reason`, `created_at` | Nobody (admin) | Any signed-in user |
+| `reports` | `id`, `reporter_id`, `target_user_id`, `visit_id`, `feed_post_id`, `message_id`, `message_text` (copied by a trigger, only from a message the target sent the reporter), `reason`, `created_at` | Nobody (admin) | Any signed-in user |
+| `messages` | `id`, `sender_id`, `recipient_id`, `body` (1–300), `created_at`, `read_at` | Both people while they're friends, last 30 days | `send-message` only; `read_at` via `mark_chat_read` |
+| `message_rejections` | `sender_id`, `recipient_id`, `step`, `categories`, `created_at` (never the text) | Nobody (admin) | `send-message` |
 | `avatar_checks` | per-check moderation log (labels, never the photo) | Nobody | `set-avatar` |
 | `private.test_accounts`, `private.rivalry_wait_skips` | dev-only allowlist and skips | No client grants | Admin |
 
@@ -451,7 +480,7 @@ Auth users are never created by migrations.
 
 ### Functions
 
-**Edge Functions:** `submit-receipt` (receipt checks and scoring, photo cleanup), `set-avatar` (Rekognition moderation; not deployed yet), `validate-profile` (username and name filter, age rule, profile creation), `delete-account` (removes the auth user, profile, visits, friendships and all storage folders). Shared code in `_shared/` (`server.ts`, `phash.ts`, `receiptFormat.ts`).
+**Edge Functions:** `submit-receipt` (receipt checks and scoring, photo cleanup), `set-avatar` (Rekognition moderation; not deployed yet), `validate-profile` (username and name filter, age rule, profile creation), `delete-account` (removes the auth user, profile, visits, friendships, messages and all storage folders), `send-message` (chat filters, AI moderation, rate limits, cleanup of messages older than 30 days). Shared code in `_shared/` (`server.ts`, `phash.ts`, `receiptFormat.ts`).
 
 **RPCs (security definer, keyed to the caller):**
 
@@ -460,6 +489,7 @@ Auth users are never created by migrations.
 - Boards: `friends_leaderboard(period)`, `everyone_leaderboard(period)` (top 100 plus own row, public-card fields only; skips opted-out, scoring-off and blocked), `board_view(board, period)` (own row and true gap even below the top 100), `player_badges`.
 - Rivalries: `create_rivalry`, `respond_rivalry`, `forfeit_rivalry`, `my_rivalry_lock`, `rival_candidates(query)` (nearest 20 eligible), `rivalry_records(ids)`, `dev_skip_rivalry_wait` (test accounts only).
 - Feed and inbox: `block_feed()`, `list_notifications()`, `mark_notifications_read(ids)`.
+- Chat and reactions: `chat_list()` (last message and unread count per friend), `mark_chat_read(other)`, `send_reaction(target, reaction)`.
 - Receipts: `capture_token`, `receipt_multiplier`, `record_receipt` (called by `submit-receipt`), `review_visit` (admin).
 - `app_snapshot()`: one call that assembles the app's whole state (profiles, boards, feed, stats, badge progress, rivalry locks, avatar paths, candidate records).
 
@@ -473,7 +503,8 @@ Auth users are never created by migrations.
 
 - Real accounts load everything through `app_snapshot()` (one request), then sign photo URLs if needed.
 - Refresh triggers: Realtime events on feed posts, notifications, friendships and rivalries (batched within 100 ms), app foreground, reconnect, and every 30 seconds in the foreground. Superseded reads are cancelled. Raw Realtime rows are never rendered.
-- All display values come from the server. Dev "Skip login" uses local sample data only and never touches Supabase.
+- Chat loads separately from the snapshot: `chat_list()` for the list and the Feed dot, and the last 30 days of one conversation straight from `messages` (RLS). New messages arrive over Realtime on `messages`.
+- All display values come from the server. Dev "Skip login" uses local sample data only and never touches Supabase; its chat stays on the device.
 
 ---
 
@@ -483,7 +514,8 @@ Launch blockers: the App Store and Google Play reject social apps without them.
 
 - **Age gate:** email sign-ups enter a birth year; under 13 is blocked. The code step already created an auth account, so a blocked sign-up deletes it immediately (no child's email kept). `validate-profile` enforces the same rule. Only the year is stored (null for Apple and Google, which get no age question by product decision). Known gap: a parent-managed child Apple ID or Family Link account can get in; rate the app 13+ so parental controls block it, and consider Apple's Declared Age Range and Google Play's Age Signals APIs before launch.
 - **Friends-only visibility:** visits, feed posts, profiles and profile photos are visible only to accepted friends. The one exception is the Everyone public card (avatar color and initial, username, title, rank, points, streak, earned badges), never anything that could locate or identify someone (first name, chain, time, school). Users can opt out of Everyone.
-- **Report and block** on every feed post and profile. Blocking removes the friendship and hides both users from each other everywhere.
+- **Report and block** on every feed post, profile and chat message. Blocking removes the friendship and hides both users from each other everywhere, including their chat.
+- **Chat:** friends only, text only, filtered and AI-moderated on the server (section 6, Friends chat). Strangers can only send preset reactions. Messages expire after 30 days.
 - **Account deletion in the app:** Settings → Delete account calls `delete-account`.
 - **Privacy policy and terms** at fastfoodleague.live (`/privacy`), linked from sign-up, Settings and both store listings.
 - **Photos:** EXIF and location stripped before upload; private buckets; receipt photos never shown to other users and deleted after 24 hours (7 days when held).
@@ -522,10 +554,11 @@ Each area is done when its check passes on a real iPhone and a real Android phon
 6. **Badges:** a $30+ receipt awards Big Spender; passing the #1 friend moves Drive-Thru Demon (seeded data).
 7. **Rivalries:** a 3-day rivalry settles automatically; the next day the winner's $30 receipt scores 45 and the loser's 27; the day after, both score 30; a tie changes neither; neither can send or accept a challenge until after the multiplier day; a second challenge is refused while one is out.
 8. **Photo cleanup:** photos past their limit are gone from storage with `photo_path` cleared; a held visit's photo is still there at 25 hours.
-9. **Notifications:** the daily reminder fires at the chosen time; friend and rivalry pushes arrive.
-10. **Store readiness:** report and block everywhere, account deletion, privacy policy links, app icon, splash screen, TestFlight build for the waitlist.
+9. **Chat:** two friends message each other live; a slur, a phone number and a link are each refused with the right line; unfriending hides the conversation from both; a reported message keeps its text in `reports`; a reaction from Everyone arrives as a notification and a second one the same day is refused.
+10. **Notifications:** the daily reminder fires at the chosen time; friend and rivalry pushes arrive.
+11. **Store readiness:** report and block everywhere, account deletion, privacy policy links, app icon, splash screen, TestFlight build for the waitlist.
 
-Local tests (`npm test` in `app/`) cover receipt parsing and checks, social, badge and receipt scenarios on PG17, and snapshot extras. The receipt server was live-tested on December 20, 2026 with a throwaway account (counted, reused token, no token, already logged, line math, photo before token, 48-hour window, format, edited re-photo, notification, photo cleanup).
+Local tests (`npm test` in `app/`) cover receipt parsing and checks, the chat filter, social, badge, receipt and chat scenarios on PG17, and snapshot extras. The receipt server was live-tested on December 20, 2026 with a throwaway account (counted, reused token, no token, already logged, line math, photo before token, 48-hour window, format, edited re-photo, notification, photo cleanup).
 
 ---
 
