@@ -52,6 +52,7 @@
   <li><strong>Receipts:</strong> when you log a purchase, you take a photo of your receipt in the app. We read the receipt to get the restaurant, store number, date, time, total, order or transaction number, and whether delivery fees appear. We keep those details to award points and prevent cheating. We delete the photo itself on the schedule in <a href="#retention">section 6</a>.</li>
   <li><strong>Social activity:</strong> friend requests, friendships, blocks, rivalries you start or accept, the title you choose, reactions you send to other players, and reports you submit about other users, posts or messages.</li>
   <li><strong>Chat messages:</strong> the text of messages you send to friends in the app, with the time they were sent and whether they've been read.</li>
+  <li><strong>Profile photo (optional):</strong> a photo you choose from your library or take with the camera. The app crops and resizes it and removes its location and other embedded metadata before upload.</li>
   <li><strong>Settings:</strong> your daily reminder time, whether you appear on the Everyone leaderboard, and similar preferences.</li>
   <li><strong>Messages to us:</strong> anything you send us by email, such as a support request.</li>
   <li><strong>Waitlist:</strong> if you join the waitlist on our website, your first name and email address.</li>
@@ -67,7 +68,7 @@
 <h2 id="not-collect">2. Information we don't collect</h2>
 <ul>
   <li>We don't collect your precise or background location. Before a receipt photo leaves your phone, the app removes its location and other embedded metadata (EXIF).</li>
-  <li>We don't access your photo library or contacts. The app only uses the camera while you are logging a receipt.</li>
+  <li>We don't access your contacts. The app opens your photo library only when you choose a profile photo, and only the photo you pick leaves your phone. The camera is used only while you're logging a receipt or taking a profile photo.</li>
   <li>We don't collect payment card numbers. If one appears on a receipt, we don't extract or keep it, and the photo is deleted on the schedule in section 6.</li>
   <li>We don't use advertising identifiers, show ads, or track you across other companies' apps and websites.</li>
 </ul>
@@ -77,7 +78,7 @@
   <li>To create and run your account, including sending sign-in codes by email.</li>
   <li>To run the game: calculating points, streaks, badges, ranks and rivalries, and showing feeds and leaderboards.</li>
   <li>To keep the game fair, including detecting fake, edited or reused receipts and reviewing receipts that are flagged.</li>
-  <li>To keep people safe: enforcing age limits, filtering offensive names, checking chat messages for harmful content before they're delivered, handling reports and blocks, and enforcing our Terms.</li>
+  <li>To keep people safe: enforcing age limits, filtering offensive names, checking profile photos and chat messages for harmful content before they're delivered, handling reports and blocks, and enforcing our Terms.</li>
   <li>To send notifications you've allowed, such as your daily reminder and friend or rivalry updates.</li>
   <li>To fix bugs, prevent abuse, secure the Service and understand how well it works.</li>
   <li>To tell waitlist members when the app or beta is available.</li>
@@ -90,12 +91,12 @@
 <div class="table-scroll">
 <table>
   <tr><th>Who</th><th>What they see</th></tr>
-  <tr><td>Friends (people whose friend request you accepted, or who accepted yours)</td><td>Your first name, username, avatar color, title, points, ranks, streak, badges, number of runs, top restaurant, total spent and average spent per run, your rivalries with them, feed posts showing which restaurant you logged, when, and the points earned, and the chat messages you send them.</td></tr>
+  <tr><td>Friends (people whose friend request you accepted, or who accepted yours)</td><td>Your first name, username, profile photo (if you add one), avatar color, title, points, ranks, streak, badges, number of runs, top restaurant, total spent and average spent per run, your rivalries with them, feed posts showing which restaurant you logged, when, and the points earned, and the chat messages you send them.</td></tr>
   <tr><td>Everyone on the app</td><td>If you appear on the Everyone leaderboard (on by default, and you can turn it off in Settings): your username, avatar color, title, rank, rank movement, points and streak. Anyone can find you by searching your exact username, for example from an invite link. Other players can send you a reaction picked from a short preset list, which arrives as a notification; they can't send you messages.</td></tr>
   <tr><td>People you challenge or who challenge you</td><td>Your public profile card (username, avatar color, title, points) and rivalry scores.</td></tr>
 </table>
 </div>
-<p>Other users never see your email address, birth year or receipt photos. Feed posts never show a store's address. Only you and the friend you're chatting with can see your chat messages. If you unfriend or block someone, your chat with them is hidden from both of you. If you block someone, you are hidden from each other throughout the app.</p>
+<p>Other users never see your email address, birth year or receipt photos, and people who aren't your friends never see your profile photo. Feed posts never show a store's address. Only you and the friend you're chatting with can see your chat messages. If you unfriend or block someone, your chat with them is hidden from both of you. If you block someone, you are hidden from each other throughout the app.</p>
 
 <h2 id="share">5. How we share information</h2>
 <p>We don't sell your personal information, and we don't share it for cross-context behavioral advertising. We share it only in these cases:</p>
@@ -105,6 +106,7 @@
       <li>Supabase: database, sign-in, file storage and server functions (servers in the United States)</li>
       <li>Resend: sending sign-in code emails</li>
       <li>Google Cloud: reading text from receipt photos</li>
+      <li>Amazon Web Services (Rekognition): checking profile photos for explicit, violent or other inappropriate content before they're shown</li>
       <li>Expo: delivering push notifications and app updates</li>
       <li>Sentry: crash and error reporting</li>
       <li>Vercel: hosting our website</li>
@@ -123,9 +125,10 @@
 <h2 id="retention">6. How long we keep information</h2>
 <ul>
   <li><strong>Receipt photos:</strong> deleted automatically within 24 hours of upload. If a receipt is flagged for review, its photo is kept for up to 7 days so it can be checked, then deleted.</li>
+  <li><strong>Profile photo:</strong> kept until you change or remove it, or delete your account. A photo refused by our check is deleted right away; we keep only the check's result labels, never the photo.</li>
   <li><strong>Chat messages:</strong> deleted automatically 30 days after they're sent. If someone reports a message, a copy is kept with the report so we can review it. When a message is refused by our checks, we don't keep its text, only a record that it was refused and why, for up to 30 days.</li>
   <li><strong>Account and game data</strong> (including the receipt details listed in section 1): kept while your account is open.</li>
-  <li><strong>When you delete your account</strong> (Settings, then Delete account), we delete your account, profile, receipts and photos, friendships, chat messages, rivalries and feed posts. Copies may remain in encrypted backups for a limited period until they are overwritten. We may keep limited information when needed to comply with law, resolve disputes, prevent fraud or repeat abuse, or enforce our Terms.</li>
+  <li><strong>When you delete your account</strong> (Settings, then Delete account), we delete your account, profile, receipts and photos, profile photo, friendships, chat messages, rivalries and feed posts. Copies may remain in encrypted backups for a limited period until they are overwritten. We may keep limited information when needed to comply with law, resolve disputes, prevent fraud or repeat abuse, or enforce our Terms.</li>
   <li><strong>Under-13 sign-ups:</strong> if someone enters a birth year showing they are under 13, the account created for the sign-in code is deleted right away.</li>
   <li><strong>Waitlist:</strong> kept until the app launches publicly or you ask us to remove it, whichever comes first, plus a short period to send launch notices.</li>
   <li><strong>Logs and crash reports:</strong> kept for a limited period set by our providers, usually 30 to 90 days.</li>
@@ -138,7 +141,8 @@
   <li><strong>Everyone leaderboard:</strong> turn off "Show me on Everyone" in Settings. This also stops other players from sending you reactions.</li>
   <li><strong>Chat:</strong> only friends can message you. Unfriend or block someone to end your chat with them, and press and hold a message to report it.</li>
   <li><strong>Notifications:</strong> turn off the daily reminder in Settings, or turn off notifications in your phone's settings.</li>
-  <li><strong>Camera:</strong> you can deny or revoke camera access in your phone's settings. You won't be able to log receipts without it.</li>
+  <li><strong>Profile photo:</strong> change or remove it in Settings, then Profile photo.</li>
+  <li><strong>Camera and photos:</strong> you can deny or revoke camera and photo library access in your phone's settings. You won't be able to log receipts without the camera.</li>
   <li><strong>Waitlist emails:</strong> email us to be removed.</li>
 </ul>
 <p>We will respond to requests within the time required by law (generally 30 to 45 days). We may need to verify your identity, for example by confirming the request comes from your account's email address. We won't treat you differently for exercising your privacy rights.</p>
@@ -157,7 +161,7 @@
 
 <h2 id="eea">9. Users outside the United States</h2>
 <p>Fast Food League is operated from the United States, and your information is stored and processed in the United States, where data protection laws may differ from those in your country.</p>
-<p>If you are in the European Economic Area, the United Kingdom or Switzerland, we process your information on these legal bases: to perform our contract with you (running your account and the game); our legitimate interests (keeping the game fair and safe, preventing fraud, securing and improving the Service), balanced against your rights; your consent (notifications and camera access, which you can withdraw at any time); and legal obligations. You have the right to access, correct, delete, restrict or object to processing of your information, to data portability, and to complain to your local data protection authority. Contact us to exercise these rights.</p>
+<p>If you are in the European Economic Area, the United Kingdom or Switzerland, we process your information on these legal bases: to perform our contract with you (running your account and the game); our legitimate interests (keeping the game fair and safe, preventing fraud, securing and improving the Service), balanced against your rights; your consent (notifications, camera and photo library access, which you can withdraw at any time); and legal obligations. You have the right to access, correct, delete, restrict or object to processing of your information, to data portability, and to complain to your local data protection authority. Contact us to exercise these rights.</p>
 
 <h2 id="children">10. Children</h2>
 <p>The Service is not for children under 13, and we don't knowingly collect personal information from them. Email sign-ups must enter a birth year, and anyone under 13 is blocked and their sign-up deleted. If you are a parent or guardian and believe your child under 13 has given us information, email us and we will delete it.</p>
