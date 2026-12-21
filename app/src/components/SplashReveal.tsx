@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { AccessibilityInfo, Animated, Easing, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
+import { Animated, Easing, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
+import { reduceMotionNow } from '@/lib/motion';
 
 /** True once the launch splash starts lifting away (and immediately on later mounts). */
 export const SplashRevealContext = createContext(true);
@@ -24,7 +25,7 @@ export function Reveal({
   const [reduce, setReduce] = useState(false);
 
   useEffect(() => {
-    AccessibilityInfo.isReduceMotionEnabled()
+    reduceMotionNow()
       .then(setReduce)
       .catch(() => {});
   }, []);

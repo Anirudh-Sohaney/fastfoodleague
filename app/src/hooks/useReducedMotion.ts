@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { AccessibilityInfo } from 'react-native';
+import { useAnimationsAlways } from '@/lib/motion';
 
-/** Prefer gentle motion until the device preference is known. */
+/** Prefer gentle motion until the device preference is known. Settings → Animations overrides it. */
 export function useReducedMotion() {
+  const always = useAnimationsAlways();
   const [reduced, setReduced] = useState(true);
 
   useEffect(() => {
@@ -24,5 +26,5 @@ export function useReducedMotion() {
     };
   }, []);
 
-  return reduced;
+  return reduced && !always;
 }

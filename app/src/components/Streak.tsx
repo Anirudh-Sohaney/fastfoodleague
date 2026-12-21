@@ -7,7 +7,6 @@ import Animated, {
   cancelAnimation,
   Easing,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withRepeat,
   withSequence,
@@ -17,6 +16,7 @@ import { STREAK_FIRE, STREAK_SHOW } from '@/data/rules';
 import type { AvatarTone, Photo } from '@/data/types';
 import { colors, fonts } from '@/theme/tokens';
 import { Avatar } from './ui';
+import { useReducedMotion } from '@/hooks/useReducedMotion';
 
 /** Flame and day count, e.g. next to a name. Renders nothing under STREAK_SHOW days. */
 export function StreakBadge({ days, size = 'small' }: { days: number; size?: 'small' | 'large' }) {

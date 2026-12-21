@@ -18,6 +18,8 @@ import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { clearReminder, syncReminder } from '@/lib/reminder';
 import { colors, radius, space, type } from '@/theme/tokens';
 import { Button, Press } from '@/components/ui';
+import { ReducedMotionConfig, ReduceMotion } from 'react-native-reanimated';
+import { useAnimationsAlways } from '@/lib/motion';
 
 export const unstable_settings = { anchor: '(tabs)' };
 
@@ -162,6 +164,11 @@ function RootStack() {
   );
 }
 
+/** Settings → Animations: Reanimated skips animations under Reduce Motion unless told not to. */
+function MotionConfig() {
+  return <ReducedMotionConfig mode={useAnimationsAlways() ? ReduceMotion.Never : ReduceMotion.System} />;
+}
+
 export default function RootLayout() {
   const [loaded, fontError] = useFonts({
     JetBrainsMono_400Regular,
@@ -186,6 +193,7 @@ export default function RootLayout() {
           <View style={{ flex: 1, backgroundColor: colors.bg }}>
             <StatusBar style="dark" />
             <ReminderSync />
+            <MotionConfig />
             <RootStack />
             {splashDone ? null : <SplashLayer onReveal={reveal} onDone={finishSplash} />}
           </View>

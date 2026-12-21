@@ -2,7 +2,6 @@ import { router } from 'expo-router';
 import { Check } from '@/components/icons';
 import { useEffect, useState } from 'react';
 import {
-  AccessibilityInfo,
   Animated,
   Easing,
   Image,
@@ -27,6 +26,7 @@ import { resumeParked, sendCode } from '@/lib/auth';
 import { supabaseConfigured } from '@/lib/supabase';
 import { PRIVACY_URL, TERMS_URL } from '@/lib/links';
 import { colors, fonts, radius, space } from '@/theme/tokens';
+import { useReducedMotion } from '@/hooks/useReducedMotion';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -77,7 +77,7 @@ export default function Welcome() {
     resumedThisLaunch = true;
     router.push(auth.needsProfile === 'email' ? '/birth-year' : '/username');
   }, [auth.resume, auth.needsProfile]);
-  const reduceMotion = useReduceMotion();
+  const reduceMotion = useReducedMotion();
 
   const switchMode = (next: Mode) => {
     if (next === mode) return;
@@ -256,17 +256,6 @@ export default function Welcome() {
   );
 }
 
-function useReduceMotion() {
-  const [reduce, setReduce] = useState(false);
-  useEffect(() => {
-    AccessibilityInfo.isReduceMotionEnabled()
-      .then(setReduce)
-      .catch(() => {});
-    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduce);
-    return () => sub.remove();
-  }, []);
-  return reduce;
-}
 
 /**
  * Sign in / Sign up pill. The red thumb slides under the chosen label and the

@@ -11,6 +11,7 @@ import {
   ImagePlus,
   LogOut,
   ShieldCheck,
+  Sparkles,
   Swords,
   Trash2,
   Trophy,
@@ -25,6 +26,7 @@ import { Avatar, Button, Card, Divider, Press, SectionLabel, type Icon } from '@
 import { useStore } from '@/data/store';
 import { pickPhoto, type PhotoSource } from '@/lib/avatar';
 import { clock } from '@/lib/format';
+import { setAnimationsAlways, useAnimationsAlways } from '@/lib/motion';
 import { haptic } from '@/lib/haptics';
 import { PRIVACY_URL, TERMS_URL } from '@/lib/links';
 import { reminderPermission, syncReminder, type ReminderPermission } from '@/lib/reminder';
@@ -43,6 +45,7 @@ const TIMES: [number, number][] = [
 
 export default function Settings() {
   const store = useStore();
+  const animateAlways = useAnimationsAlways();
   const [timeSheet, setTimeSheet] = useState(false);
   const [deleteSheet, setDeleteSheet] = useState(false);
   const [confirm, setConfirm] = useState('');
@@ -140,6 +143,13 @@ export default function Settings() {
             onChange={(v) => store.setPushPrefs({ ...store.pushPrefs, rivalries: v })}
             label="Rivalries"
           />
+        </Row>
+      </Group>
+
+      <SectionLabel>Motion</SectionLabel>
+      <Group>
+        <Row icon={Sparkles} label="Always animate">
+          <Toggle value={animateAlways} onChange={setAnimationsAlways} label="Always animate, even with Reduce Motion on" />
         </Row>
       </Group>
 

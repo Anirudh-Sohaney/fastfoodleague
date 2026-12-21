@@ -1,6 +1,5 @@
 import { useEffect, useState, type ComponentType, type ReactNode } from 'react';
 import {
-  AccessibilityInfo,
   Animated,
   Platform,
   Pressable,
@@ -17,6 +16,7 @@ import { Image } from 'expo-image';
 import type { AvatarTone, Photo } from '@/data/types';
 import { haptic } from '@/lib/haptics';
 import { colors, fonts, outline, radius, space, type } from '@/theme/tokens';
+import { reduceMotionNow } from '@/lib/motion';
 
 export type Icon = ComponentType<LucideProps>;
 
@@ -297,7 +297,7 @@ export function SplitBar({
   const anim = useState(() => new Animated.Value(share))[0];
   useEffect(() => {
     let cancelled = false;
-    AccessibilityInfo.isReduceMotionEnabled().then((reduce) => {
+    reduceMotionNow().then((reduce) => {
       if (cancelled) return;
       if (reduce) anim.setValue(share);
       else Animated.timing(anim, { toValue: share, duration: 500, useNativeDriver: false }).start();

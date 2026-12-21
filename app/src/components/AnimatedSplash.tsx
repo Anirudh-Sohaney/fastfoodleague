@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AccessibilityInfo, StyleSheet, View, useWindowDimensions, type ImageSourcePropType } from 'react-native';
+import { StyleSheet, View, useWindowDimensions, type ImageSourcePropType } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedReaction,
@@ -11,6 +11,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { colors, space } from '@/theme/tokens';
+import { reduceMotionNow } from '@/lib/motion';
 
 /*
  * Launch sequence, played once per cold start over the first real screen.
@@ -104,7 +105,7 @@ export function AnimatedSplash({ onReveal, onDone }: { onReveal: () => void; onD
   }, []);
 
   useEffect(() => {
-    AccessibilityInfo.isReduceMotionEnabled()
+    reduceMotionNow()
       .then(setReduce)
       .catch(() => setReduce(false));
   }, []);

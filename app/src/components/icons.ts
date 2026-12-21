@@ -36,6 +36,7 @@ export { default as Shield } from 'lucide-react-native/icons/shield';
 export { default as ShieldCheck } from 'lucide-react-native/icons/shield-check';
 export { default as Shuffle } from 'lucide-react-native/icons/shuffle';
 export { default as Sun } from 'lucide-react-native/icons/sun';
+export { default as Sparkles } from 'lucide-react-native/icons/sparkles';
 export { default as Swords } from 'lucide-react-native/icons/swords';
 export { default as Trash2 } from 'lucide-react-native/icons/trash-2';
 export { default as TrendingUp } from 'lucide-react-native/icons/trending-up';

@@ -1,6 +1,6 @@
 import { useIsFocused } from 'expo-router';
 import { useEffect, useEffectEvent, useState } from 'react';
-import { useReducedMotion } from 'react-native-reanimated';
+import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { G, Path } from 'react-native-svg';
 import { colors } from '@/theme/tokens';
 

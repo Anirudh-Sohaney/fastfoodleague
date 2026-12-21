@@ -10,7 +10,6 @@ import Animated, {
   Easing,
   useAnimatedStyle,
   useDerivedValue,
-  useReducedMotion,
   useSharedValue,
   withDelay,
   withRepeat,
@@ -21,6 +20,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { colors } from '@/theme/tokens';
+import { useReducedMotion } from '@/hooks/useReducedMotion';
 
 // The package's class typings predate React 19's JSX types; same component, usable type.
 const MaskedView = MaskedViewLib as unknown as ComponentType<{

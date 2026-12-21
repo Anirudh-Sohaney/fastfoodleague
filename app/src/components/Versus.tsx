@@ -8,7 +8,6 @@ import Animated, {
   useAnimatedReaction,
   useAnimatedStyle,
   useDerivedValue,
-  useReducedMotion,
   useSharedValue,
   withTiming,
   type SharedValue,
@@ -22,6 +21,7 @@ import { haptic } from '@/lib/haptics';
 import { colors, fonts, radius, space, type } from '@/theme/tokens';
 import { PowerBolt, PowerDayText } from './PowerDayText';
 import { Button, IconButton } from './ui';
+import { useReducedMotion } from '@/hooks/useReducedMotion';
 
 /** `name` feeds the avatar initial; `label` is the big name line ("You", "Jake", "@grease_lord"). */
 type VsSide = { profile: Profile; name: string; label: string; wins: number; losses: number };
