@@ -158,7 +158,7 @@ Support Dynamic Type: sizes scale with the system setting; layouts wrap instead 
 ### Motion
 
 - React Native `Animated` and `LayoutAnimation` for everyday motion. Reanimated (UI thread) for the Power Day fire, the stakes screen's entrance and the new-rivalry step transitions.
-- Every animation respects Reduce Motion: it jumps to the end state or doesn't run. Loops pause off screen.
+- Every animation respects Reduce Motion: it jumps to the end state or doesn't run. Loops pause off screen. Settings → Motion → "Always animate" (off by default, saved on the device) keeps animations running with Reduce Motion on.
 - Examples: the sign-in / sign-up switch slides its red pill; the tab bar's highlight pill slides between tabs; the leaderboard fades between boards and periods (each board and period is built once and kept); new-rivalry steps slide like a stack push (forward from the right, back from the left, 300 ms).
 
 ### Tab bar
@@ -228,7 +228,7 @@ A fictional illustrated neighborhood.
 - **New rivalry** (`/rivalry/new`, modal), three steps that slide like a stack:
   1. "Who's your rival?": pick a friend or a player from Everyone (skipped when started from a profile). See Rivalries for who can be picked.
   2. "How long?": 3 days, 1 week (default) or 2 weeks.
-  3. **"The stakes"**, the full-screen `Versus` screen, cross-faded in. The top ~60% splits along a jagged 7-segment crack: you on the left (`vsLeft`) with avatar, name, title, points and rivalry record; the rival lower on the right (`vsRight`) in cream; a tilted "VS" on the crack. A black stakes card with a mustard ring overlaps the split: "WINNER TAKES", ⚡ "1.5x POWER DAY", "Winner earns 1.5x points for a day. Loser gets 0.9x." Below: "[length] · Most points wins" and "CHALLENGE [NAME]".
+  3. **"The stakes"**, the full-screen `Versus` screen, cross-faded in. The top ~60% splits along a jagged 7-segment crack: you on the left (`vsLeft`) with avatar, name, title, points and rivalry record; the rival lower on the right (`vsRight`) in cream; a tilted "VS" on the crack. A black stakes card with a mustard ring overlaps the split: "WINNER TAKES", ⚡ "1.5x POWER DAY", "Winner earns 1.5x points for a day. Loser gets 0.75x." Below: "[length] · Most points wins" and "CHALLENGE [NAME]".
      - Entrance (~2.1 s, once, one UI-thread clock): halves slide in, the crack draws segment by segment, your profile drops in and the rival's rises with a bounce, VS slams in, the screen shakes once with a Medium haptic, then the card, terms and button rise. Fire loops start at 1.9 s. A tap skips to the end; the button works only after that.
 - **Power Day text** (`PowerDayText`): a fire gradient sweeps through the letters, embers rise behind them and the ⚡ pulses. Standalone it opens with a reveal (springs in, shakes, bursts embers). On the stakes screen the reveal is off: the sweep runs every 2 s and the ⚡ pulses to 1.18x every 1.6 s, starting at 1.9 s. `onLight` switches to the ink palette for cream cards.
 - **Add friends** (`/friends`): username search plus the invite link (Share, Copy).
@@ -249,7 +249,7 @@ Points are money spent, $1 = 1 point, up to $30 a visit. The goal is more visits
 | Rule | Value |
 | --- | --- |
 | Points per counted visit | Order total in dollars, capped at $30, times the active multiplier, rounded to the nearest whole point |
-| Multiplier | 1x normally; 1.5x on a Power Day; 0.9x the day after losing a rivalry. Power Hours later |
+| Multiplier | 1x normally; 1.5x on a Power Day; 0.75x the day after losing a rivalry. Power Hours later |
 | Over $30 | Accepted and logged; the confirm sheet says only $30 counts ("$42.18 order · only $30 counts · +30 pts") |
 | Base points, daily visit cap | None |
 | Receipt age | Purchased within the last 48 hours, not in the future |
@@ -326,11 +326,11 @@ Six badges, awarded only by the server from counted visits. Earning one posts "e
 - One challenge out at a time also stops spamming strangers.
 - Their results don't post to the feed. Everything else works the same.
 
-**Forfeit:** either player can give up from the rivalry card after a confirmation sheet. It ends at once with the scores so far, the other player wins, and it counts as a normal loss (Power Day, 0.9x day, wait). Past rivalries tag it "Forfeit". Server: `forfeit_rivalry`.
+**Forfeit:** either player can give up from the rivalry card after a confirmation sheet. It ends at once with the scores so far, the other player wins, and it counts as a normal loss (Power Day, 0.75x day, wait). Past rivalries tag it "Forfeit". Server: `forfeit_rivalry`.
 
 **Stakes: the Power Day.** On the US Central day after a rivalry ends:
 
-- Winner's counted visits earn **1.5x**; loser's earn **0.9x**; a tie changes nothing. Example: a $30 order earns 45 for the winner, 27 for the loser.
+- Winner's counted visits earn **1.5x**; loser's earn **0.75x**; a tie changes nothing. Example: a $30 order earns 45 for the winner, 23 for the loser (22.5 rounds up).
 - Applied after the $30 cap, rounded to a whole point. Held visits get the multiplier of their capture day if released.
 - Power Day points count on leaderboards and badges, never toward a rivalry (none can be running).
 - No joke titles or other stakes for now.
@@ -578,7 +578,7 @@ These are separate release ideas for after launch. They do not change MVP behavi
 
 - **Visit bonus:** The first counted visit of the day earns 10 base points. Later visits that day earn no additional visit bonus. No counted visits means zero points.
 - **Spending bonus:** Earn 0.5 base points per dollar on the first $30 of combined counted spending across all restaurants that day. A receipt crossing $30 earns points only on the portion below the cap. Subsequent valid visits still log and contribute their full amounts to spending history, even when they earn zero points.
-- **Rivalry multiplier:** Apply the same multiplier to both bonuses for the entire day. Normal and tied results use 1×, the winner gets 1.5× and the loser gets 0.9× on the day after settlement. Existing rivalry timing and eligibility rules stay in place. Streaks remain cosmetic.
+- **Rivalry multiplier:** Apply the same multiplier to both bonuses for the entire day. Normal and tied results use 1×, the winner gets 1.5× and the loser gets 0.75× on the day after settlement. Existing rivalry timing and eligibility rules stay in place. Streaks remain cosmetic.
 - **Daily total:** For a day with at least one counted visit, calculate `round((10 + 0.5 × min(daily spending in dollars, 30)) × day multiplier)`. Keep cents through the calculation and round the cumulative score to the nearest whole point, with halves rounded up. Each visit earns the difference between the new and previous rounded daily totals. Splitting a bill cannot increase the total.
 - **Day boundary:** Use the US Central capture day, consistent with Power Days. A held receipt earns nothing until released. On release or removal, recompute the affected day's total using that day's multiplier and remaining counted visits.
 - **Receipt preview:** Show the visit bonus, eligible spending, multiplier and points added. When the cap is reached, explain that the visit still logs. The server determines the final score.
@@ -587,7 +587,7 @@ These are separate release ideas for after launch. They do not change MVP behavi
 | --- | ---: | ---: |
 | Normal | 1× | 25 |
 | Power Day | 1.5× | 38 |
-| Penalty day | 0.9× | 23 |
+| Penalty day | 0.75× | 19 |
 
 **Power Day example**
 
@@ -623,7 +623,7 @@ Each area is done when its check passes on a real iPhone and a real Android phon
 4. **Receipts:** a real $12.47 receipt logs once for 12 points; the same receipt again is "already logged"; a 3-day-old receipt is rejected; a $65 receipt scores 30 and the sheet says only $30 counts; the same receipt with an edited total is held; a request with made-up fields, no attestation or a reused capture token is rejected; a receipt whose items don't add up is held; a photo of a receipt on a laptop screen is held (needs check 9); no held receipt earns points or shows in the feed.
 5. **Feed and boards:** friend B sees "A logged Taco Bell" within 5 seconds; boards rank by points; a new account with no friends lands on Everyone and sees its rank; an Everyone row shows no first name, chain, time or spend, even in the raw API response; opting out removes the user from everyone else's Everyone board; blocked users don't see each other there.
 6. **Badges:** a $30+ receipt awards Big Spender; passing the #1 friend moves Drive-Thru Demon (seeded data).
-7. **Rivalries:** a 3-day rivalry settles automatically; the next day the winner's $30 receipt scores 45 and the loser's 27; the day after, both score 30; a tie changes neither; neither can send or accept a challenge until after the multiplier day; a second challenge is refused while one is out.
+7. **Rivalries:** a 3-day rivalry settles automatically; the next day the winner's $30 receipt scores 45 and the loser's 23; the day after, both score 30; a tie changes neither; neither can send or accept a challenge until after the multiplier day; a second challenge is refused while one is out.
 8. **Photo cleanup:** photos past their limit are gone from storage with `photo_path` cleared; a held visit's photo is still there at 25 hours.
 9. **Chat:** two friends message each other live; a slur, a phone number and a link are each refused with the right line; unfriending hides the conversation from both; a reported message keeps its text in `reports`; a reaction from Everyone arrives as a notification and a second one the same day is refused.
 10. **Notifications:** the daily reminder fires at the chosen time; friend and rivalry pushes arrive.
