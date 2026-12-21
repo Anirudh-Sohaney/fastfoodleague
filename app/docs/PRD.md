@@ -242,6 +242,8 @@ A fictional illustrated neighborhood.
 
 ### Scoring
 
+**Launch rules.** These rules remain active until the [approved daily scoring update](#daily-scoring-update) ships.
+
 Points are money spent, $1 = 1 point, up to $30 a visit. The goal is more visits, not bigger orders, so one huge order can't buy the top spot (most high schoolers spend under $20 a run).
 
 | Rule | Value |
@@ -570,11 +572,33 @@ These are separate release ideas for after launch. They do not change MVP behavi
 - Explore optional on-device geofences around supported restaurants. After a short stay, a local reminder can open the scanner directly. Limit repeat alerts, avoid drive-by triggers and test missed or delayed alerts. Never store or share location history. Keep logging fully usable without location permission.
 - Evaluate digital receipts, email imports and automatic transaction detection separately. Check consent, coverage, proof of purchase and duplicate handling across sources. A transaction alone may lack item details. Keep the camera available.
 
-#### Scoring and streak experiments
+#### Daily scoring update
 
-- Compare the launch formula with alternatives using historical counted visits before changing live scores. Look at spending versus rank, repeat winners, lower-ranked player retention and split orders. Preserve historical results.
-- Candidate A gives 10 points once per qualifying purchase day plus 0.5 points per dollar on up to $30 of combined daily spending. Candidate B applies diminishing returns to daily spending (2 points per dollar for the first $5, then 1 point per dollar for the next $5, 0.5 for the next $10 and 0.25 for the next $10, then zero). Candidate C gives equal points per qualifying day regardless of spending.
-- Consider a weekly limit on scoring days. Decide rounding, day boundaries, late receipts and interaction with Power Days before choosing a formula. Small daily streak multipliers are an open question because they could increase pressure to spend. Streaks remain cosmetic at launch.
+**Approved for post-launch on Dec 21, 2026. Implementation pending.** This replaces per-visit scoring when released. Preserve previously earned scores.
+
+- **Visit bonus:** The first counted visit of the day earns 10 base points. Later visits that day earn no additional visit bonus. No counted visits means zero points.
+- **Spending bonus:** Earn 0.5 base points per dollar on the first $30 of combined counted spending across all restaurants that day. A receipt crossing $30 earns points only on the portion below the cap. Subsequent valid visits still log and contribute their full amounts to spending history, even when they earn zero points.
+- **Rivalry multiplier:** Apply the same multiplier to both bonuses for the entire day. Normal and tied results use 1×, the winner gets 1.5× and the loser gets 0.9× on the day after settlement. Existing rivalry timing and eligibility rules stay in place. Streaks remain cosmetic.
+- **Daily total:** For a day with at least one counted visit, calculate `round((10 + 0.5 × min(daily spending in dollars, 30)) × day multiplier)`. Keep cents through the calculation and round the cumulative score to the nearest whole point, with halves rounded up. Each visit earns the difference between the new and previous rounded daily totals. Splitting a bill cannot increase the total.
+- **Day boundary:** Use the US Central capture day, consistent with Power Days. A held receipt earns nothing until released. On release or removal, recompute the affected day's total using that day's multiplier and remaining counted visits.
+- **Receipt preview:** Show the visit bonus, eligible spending, multiplier and points added. When the cap is reached, explain that the visit still logs. The server determines the final score.
+
+| Day | Multiplier | Maximum daily points |
+| --- | ---: | ---: |
+| Normal | 1× | 25 |
+| Power Day | 1.5× | 38 |
+| Penalty day | 0.9× | 23 |
+
+**Power Day example**
+
+| Receipt | Newly eligible spending | Visit bonus | Spending bonus | Points added after multiplier | Running score |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| $12 | $12 | 10 | 6 | 24 | 24 |
+| $8 | $8 | 0 | 4 | 6 | 30 |
+| $15 | $10 | 0 | 5 | 8 | 38 |
+| Any further valid receipt | $0 | 0 | 0 | 0 | 38 |
+
+Before rollout, compare the new formula against historical counted visits for spending versus rank, repeat winners and split orders. Test the daily reset, held receipts, removals and simultaneous submissions.
 
 #### Seasons, discoveries and collectibles
 
