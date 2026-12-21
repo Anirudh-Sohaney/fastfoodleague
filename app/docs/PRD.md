@@ -349,7 +349,7 @@ Six badges, awarded only by the server from counted visits. Earning one posts "e
 - Messages are written only by the `send-message` Edge Function, which refuses (in order):
   1. Not friends (including blocked pairs): "You can only message friends."
   2. Over the limits: 300 characters; 20 messages a minute; after 5 refused messages in 10 minutes, sending pauses for 10 minutes ("Chat is paused for a few minutes.").
-  3. Slurs and hate words, using the same normalization as the username filter (look-alikes, repeats, spaced-out letters). Mild swearing between friends is allowed.
+  3. Slurs and hate words, including their abbreviations and letter-swap spellings ("nga", "fgt", "nibba"), using the same normalization as the username filter (look-alikes, repeats, spaced-out letters). The AI check misses short abbreviations, so they live in this list. Mild swearing between friends is allowed.
   4. Contact info: links, emails, phone numbers and "add me on" app handles (Snapchat, Instagram, Discord and so on): "Links, numbers and social handles can't be sent." This stops a stranger who got accepted from moving someone to another app.
   5. AI check: OpenAI's free Moderation API (`omni-moderation-latest`). A flagged message is refused ("That message can't be sent. Keep it friendly."), except self-harm and self-harm intent: those are delivered, because a friend asking for help should get through, and the sender sees a note pointing to 988 (call or text). Self-harm instructions are refused. If the check is configured but fails, the message isn't sent ("Couldn't send. Try again."). Without `OPENAI_API_KEY`, steps 1 to 4 still run.
 - Every refusal is logged in `message_rejections` (sender, recipient, step and AI categories, never the text).
@@ -520,7 +520,7 @@ Launch blockers: the App Store and Google Play reject social apps without them.
 - **Privacy policy and terms** at fastfoodleague.live (`/privacy`), linked from sign-up, Settings and both store listings.
 - **Photos:** EXIF and location stripped before upload; private buckets; receipt photos never shown to other users and deleted after 24 hours (7 days when held).
 - **No live location:** posts show chain and time, never a store address. The app asks for no location permission today.
-- **Username and name filtering:** the waitlist filter (look-alike characters normalized, repeats collapsed, slurs and joke names blocked, email domains checked), run on the server in `validate-profile`.
+- **Username and name filtering:** the waitlist filter (look-alike characters normalized, repeats collapsed, slurs and joke names blocked, email domains checked), run on the server in `validate-profile`. Usernames also get the chat slur list, abbreviations included; first names don't, since some are real names (Nga).
 - **Notifications:** permission asked after the first logged receipt, not on first launch.
 
 ---
