@@ -61,13 +61,13 @@ select pg_temp.ok((pg_temp.log(3, 'Subway', 1100, '1', 5))->>'status' = 'held', 
 select public.review_visit(id, false) from public.visits where user_id = pg_temp.uid(3) and points = 10;
 select pg_temp.ok((select not scoring_enabled from public.profile_private where id = pg_temp.uid(3)), 'three strikes turn scoring off');
 
--- Power Day: the Central day after a decided rivalry, the winner gets 1.5x, the loser 0.9x.
+-- Power Day: the Central day after a decided rivalry, the winner gets 1.5x, the loser 0.75x.
 insert into public.rivalries (challenger_id, opponent_id, status, days, starts_at, ends_at, winner_id)
 values (pg_temp.uid(4), pg_temp.uid(1), 'done', 3, now() - interval '4 days',
         ((now() at time zone 'America/Chicago')::date::timestamp at time zone 'America/Chicago') - interval '1 hour',
         pg_temp.uid(4));
 select pg_temp.ok((pg_temp.log(4, 'Wendys', 1247))->>'points' = '19', 'winner: $12.47 x 1.5 = 19');
-select pg_temp.ok((pg_temp.log(1, 'Wendys', 1000, '2'))->>'points' = '9', 'loser: $10 x 0.9 = 9');
+select pg_temp.ok((pg_temp.log(1, 'Wendys', 1000, '2'))->>'points' = '8', 'loser: $10 x 0.75 = 7.5, rounds to 8');
 
 -- Streaks lapse after a missed Central day.
 -- Stand in for two days passing: the last visit day moves back, the streak is still stored.
@@ -80,7 +80,7 @@ select pg_temp.ok((select streak_days = 0 from public.profiles where id = pg_tem
 select set_config('request.jwt.claim.sub', pg_temp.uid(1)::text, true);
 select pg_temp.ok((public.capture_token())->>'token' is not null, 'token issued');
 select pg_temp.ok((select count(*) = 1 from public.capture_tokens where user_id = pg_temp.uid(1)), 'token stored');
-select pg_temp.ok(public.receipt_multiplier() = 0.9, 'preview multiplier for the loser today');
+select pg_temp.ok(public.receipt_multiplier() = 0.75, 'preview multiplier for the loser today');
 -- Check 7: a photo within 6 bits of a recent one is held; a different photo counts.
 create function pg_temp.photo(who int, ord text, hash bigint) returns jsonb language sql as $$
   select public.record_receipt(pg_temp.uid(who), 'Sonic', '77' || ord, now() - interval '20 minutes', 1000, ord,
@@ -103,14 +103,14 @@ select pg_temp.report(2, 'Five Guys', 'Mean or harassing');
 select pg_temp.ok((select status = 'counted' from public.visits where user_id = pg_temp.uid(1) and chain = 'Five Guys'), 'other report reasons hold nothing');
 select pg_temp.report(4, 'Five Guys');
 select pg_temp.ok((select status = 'counted' from public.visits where user_id = pg_temp.uid(1) and chain = 'Five Guys'), 'non-friend reports hold nothing');
-select pg_temp.ok((select total_points from public.profiles where id = pg_temp.uid(1)) = 51, 'total before the report');
+select pg_temp.ok((select total_points from public.profiles where id = pg_temp.uid(1)) = 50, 'total before the report');
 select pg_temp.report(2, 'Five Guys');
 select pg_temp.ok((select v.status = 'held' and v.points = 0 and d.held_points = 30 and 'reported' = any (d.check_failures)
   from public.visits v join public.visit_details d on d.visit_id = v.id
   where v.user_id = pg_temp.uid(1) and v.chain = 'Five Guys'), 'reported visit held with its points kept for review');
-select pg_temp.ok((select total_points from public.profiles where id = pg_temp.uid(1)) = 21, 'reported points come off the total');
+select pg_temp.ok((select total_points from public.profiles where id = pg_temp.uid(1)) = 20, 'reported points come off the total');
 select pg_temp.ok((select count(*) = 0 from public.feed_posts f join public.visits v on v.id = f.visit_id
   where v.user_id = pg_temp.uid(1) and v.chain = 'Five Guys'), 'reported visit leaves the feed');
 select public.review_visit((select id from public.visits where user_id = pg_temp.uid(1) and chain = 'Five Guys'), true);
-select pg_temp.ok((select total_points from public.profiles where id = pg_temp.uid(1)) = 51, 'release gives the points back');
+select pg_temp.ok((select total_points from public.profiles where id = pg_temp.uid(1)) = 50, 'release gives the points back');
 rollback;

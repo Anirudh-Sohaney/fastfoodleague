@@ -129,7 +129,7 @@ export type ReceiptQuote = {
   points: number;
   /** The part of the order total that earns points: the total, capped at $30. */
   countedCents: number;
-  /** 1 normally; 1.5 on a Power Day, 0.9 the day after losing a rivalry. */
+  /** 1 normally; 1.5 on a Power Day, 0.75 the day after losing a rivalry. */
   multiplier: number;
 };
 

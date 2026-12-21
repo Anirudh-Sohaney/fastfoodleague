@@ -22,9 +22,9 @@ export const VISIT_CAP_LABEL = `$${VISIT_CAP_CENTS / 100}`;
 
 /**
  * Rivalry stakes. The day after a rivalry ends, the winner's receipts earn 1.5x points
- * (a Power Day) and the loser's earn 0.9x. A tie gives no boost to either.
+ * (a Power Day) and the loser's earn 0.75x. A tie gives no boost to either.
  */
-export const POWER_DAY = { win: 1.5, lose: 0.9 } as const;
+export const POWER_DAY = { win: 1.5, lose: 0.75 } as const;
 
 export const rivalryLength = (days: number) =>
   RIVALRY_LENGTHS.find((l) => l.days === days)?.label ?? `${days} days`;
@@ -52,7 +52,7 @@ function centralMidnightAfter(at: Date, days: number): Date {
 
 /**
  * Why you can't start (or accept) a rivalry right now. One rivalry at a time: not while one is
- * active, and not until the Power Day or 0.9x day from your last decided rivalry is over (the
+ * active, and not until the Power Day or 0.75x day from your last decided rivalry is over (the
  * US Central day after it ended), so a multiplier never lands inside a rivalry. A challenge
  * you sent blocks sending another, but you can still accept one.
  */
@@ -85,7 +85,7 @@ export function rivalryLockText(lock: RivalryLock, name?: string): string {
       ? `One rivalry at a time. Finish the one with ${name ?? 'your rival'} first.`
       : `Your challenge to ${name ?? 'them'} is still waiting. Cancel it to challenge someone else.`;
   }
-  const day = lock.won ? 'Power Day' : '0.9x day';
+  const day = lock.won ? 'Power Day' : `${POWER_DAY.lose}x day`;
   return lock.startsToday
     ? `Your ${day} is tomorrow. New rivalries open after it ends.`
     : `Your ${day} ends at midnight. New rivalries open after that.`;
