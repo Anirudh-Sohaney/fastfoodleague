@@ -4,6 +4,8 @@ import { TrendingUp, X, Zap, ZapOff } from '@/components/icons';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { usePointsReveal } from '@/components/PointsReveal';
+import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { PaperReceipt, ReceiptCard } from '@/components/Receipt';
 import { Button, IconButton, Press } from '@/components/ui';
 import { quoteReceipt, sampleParsedReceipt } from '@/data/mockServer';
@@ -13,23 +15,27 @@ import type { ParsedReceipt, ReceiptQuote } from '@/data/types';
 import { money } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
 import type { ReadReceipt } from '@/lib/receipt/parse';
-import { captureToken, previewMultiplier, readPhoto, submitReceipt, toParsed, type CaptureToken } from '@/lib/receipt/scan';
+import { captureToken, previewMultiplier, precheckProblem, readPhoto, readProblem, ruleProblem, submitReceipt, toParsed, type CaptureToken, type Problem } from '@/lib/receipt/scan';
 import { syncReminder } from '@/lib/reminder';
 import { colors, floatingShadow, fonts, radius, space, type } from '@/theme/tokens';
 
 type Phase = 'aim' | 'reading' | 'confirm' | 'sending' | 'notice';
 type Notice = { title: string; body: string; action: string; onPress: () => void };
 
-const UNREADABLE = 'Flatten it out, get the total and time in frame, and try again.';
 
 export default function Log() {
   const insets = useSafeAreaInsets();
-  const { height: winH } = useWindowDimensions();
+  const { height: winH, width: winW } = useWindowDimensions();
   // Fit the receipt frame between the top controls and the shutter.
   const frameH = Math.min(470, winH - insets.top - insets.bottom - 280);
   const frameW = Math.round(frameH * 0.6);
   const store = useGameplayStore();
   const { reminder } = useStore();
+  const reveal = usePointsReveal();
+  const reduced = useReducedMotion();
+  const [zoom] = useState(() => new Animated.Value(0));
+  const pointsRef = useRef<React.ComponentRef<typeof View>>(null);
+  const [focus, setFocus] = useState({ x: 0, y: 0 });
   const [permission, requestPermission] = useCameraPermissions();
   const [torch, setTorch] = useState(false);
   const [phase, setPhase] = useState<Phase>('aim');
@@ -79,10 +85,7 @@ export default function Log() {
     setPhase('notice');
   }, []);
 
-  const unreadable = useCallback(
-    () => show({ title: 'Couldn’t read the receipt', body: UNREADABLE, action: 'Rescan', onPress: rescan }),
-    [show, rescan],
-  );
+  const problem = useCallback((p: Problem) => show({ ...p, action: 'Rescan', onPress: rescan }), [show, rescan]);
 
   const shoot = async () => {
     haptic.shutter();
@@ -99,14 +102,14 @@ export default function Log() {
       }, 900);
       return;
     }
-    if (!live) return unreadable();
+    if (!live) return problem({ title: 'Camera isn’t ready', body: 'Give it a second, then try again.' });
     let picture: { uri: string; width: number } | undefined;
     try {
       picture = await cameraRef.current?.takePictureAsync({ quality: 0.8 });
     } catch {
       picture = undefined;
     }
-    if (!picture) return unreadable();
+    if (!picture) return problem({ title: 'Couldn’t take the photo', body: 'Hold steady and try again.' });
     const read = await readPhoto(picture.uri);
     if (read === 'unavailable') {
       return show({
@@ -116,7 +119,11 @@ export default function Log() {
         onPress: rescan,
       });
     }
-    if (!read?.parsed.ok) return unreadable();
+    if (!read) return problem(readProblem(['chain', 'date', 'time']));
+    if (!read.parsed.ok) return problem(readProblem(read.parsed.missing));
+    // Every problem the user can act on shows here, before the points sheet, never after Log it.
+    const broken = ruleProblem(read.parsed.receipt) ?? (await precheckProblem(read.parsed.receipt));
+    if (broken) return problem(broken);
     readRef.current = { receipt: read.parsed.receipt, text: read.text, photo: { uri: picture.uri, width: picture.width } };
     setReceipt(toParsed(read.parsed.receipt));
     setPhase('confirm');
@@ -128,6 +135,14 @@ export default function Log() {
     syncReminder(reminder, true);
     router.dismissTo('/feed');
   }, [refresh, reminder]);
+
+  const celebrate = (points: number) => {
+    if (!receipt) return;
+    haptic.success();
+    reveal({ from: store.me.totalPoints, points, chain: receipt.chain });
+    if (!reduced) Animated.timing(zoom, { toValue: 1, duration: 280, useNativeDriver: true }).start();
+    void refresh?.();
+  };
 
   const send = async () => {
     const read = readRef.current;
@@ -142,14 +157,14 @@ export default function Log() {
     tokenRef.current = outcome.kind === 'counted' || outcome.kind === 'held' ? null : captureToken();
     switch (outcome.kind) {
       case 'counted':
-        haptic.success();
-        return done();
+        return celebrate(outcome.points);
       case 'held':
         return show({ title: 'Under review', body: 'Points are added if it checks out.', action: 'Done', onPress: done });
       case 'duplicate':
         return show({ title: 'Already logged', body: 'This receipt was already logged.', action: 'Rescan', onPress: rescan });
       case 'unverified':
-        return show({ title: 'Couldn’t verify this receipt', body: UNREADABLE, action: 'Rescan', onPress: rescan });
+        // Never say which check failed (PRD section 7): the public rules were already checked above.
+        return problem({ title: 'Couldn’t verify this receipt', body: 'Rescan the whole receipt, flat and in good light.' });
       case 'error':
         return show({ title: 'Couldn’t send the receipt', body: outcome.message, action: 'Try again', onPress: send });
     }
@@ -157,11 +172,12 @@ export default function Log() {
 
   const logIt = () => {
     if (!receipt || !quote) return;
+    pointsRef.current?.measureInWindow((x, y, width, height) => {
+      setFocus({ x: x + width / 2 - winW / 2, y: y + height / 2 - winH / 2 });
+    });
     if (!isDemo) return void send();
-    haptic.success();
     store.logReceipt(receipt, quote);
-    syncReminder(reminder, true);
-    router.dismissTo('/feed');
+    celebrate(quote.points);
   };
 
   const dimmed = phase === 'confirm' || phase === 'sending' || phase === 'notice';
@@ -235,14 +251,23 @@ export default function Log() {
       ) : null}
 
       {(phase === 'confirm' || phase === 'sending') && receipt && quote ? (
-        <ConfirmSheet
-          receipt={receipt}
-          quote={quote}
-          sending={phase === 'sending'}
-          onRescan={rescan}
-          onLog={logIt}
-          bottomInset={insets.bottom}
-        />
+        <Animated.View pointerEvents="box-none" style={[StyleSheet.absoluteFill, {
+          transform: [
+            { translateX: Animated.multiply(zoom, -2.4 * focus.x) },
+            { translateY: Animated.multiply(zoom, -2.4 * focus.y) },
+            { scale: zoom.interpolate({ inputRange: [0, 1], outputRange: [1, 2.4] }) },
+          ],
+        }]}>
+          <ConfirmSheet
+            pointsRef={pointsRef}
+            receipt={receipt}
+            quote={quote}
+            sending={phase === 'sending'}
+            onRescan={rescan}
+            onLog={logIt}
+            bottomInset={insets.bottom}
+          />
+        </Animated.View>
       ) : null}
       {phase === 'notice' && notice ? <NoticeSheet notice={notice} bottomInset={insets.bottom} /> : null}
     </View>
@@ -274,6 +299,7 @@ function ReceiptPoints({ target }: { target: number }) {
 }
 
 function ConfirmSheet({
+  pointsRef,
   receipt,
   quote,
   sending,
@@ -281,6 +307,7 @@ function ConfirmSheet({
   onLog,
   bottomInset,
 }: {
+  pointsRef: React.RefObject<React.ComponentRef<typeof View> | null>;
   receipt: ParsedReceipt;
   quote: ReceiptQuote;
   sending: boolean;
@@ -320,7 +347,9 @@ function ConfirmSheet({
       <ReceiptCard receipt={receipt} />
 
       <View style={styles.points} accessible accessibilityLabel={`Plus ${quote.points} points. ${breakdown}`}>
-        <ReceiptPoints target={quote.points} />
+        <View ref={pointsRef} collapsable={false} style={{ alignSelf: 'flex-start' }}>
+          <ReceiptPoints target={quote.points} />
+        </View>
         <Text style={styles.pointsWhy}>{breakdown}</Text>
         {passLine ? (
           <View style={styles.passRow}>

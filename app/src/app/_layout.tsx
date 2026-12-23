@@ -13,6 +13,7 @@ import { ActivityIndicator, Image, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AnimatedSplash, SPLASH_IMAGES } from '@/components/AnimatedSplash';
 import { SplashRevealContext } from '@/components/SplashReveal';
+import { PointsRevealProvider } from '@/components/PointsReveal';
 import { StoreProvider, useGameplayStore, useStore } from '@/data/store';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { clearReminder, syncReminder } from '@/lib/reminder';
@@ -128,7 +129,9 @@ function RootStack() {
           <Stack.Screen
             name="log"
             options={{
-              presentation: 'fullScreenModal',
+              // Keep the points overlay above the scanner during dismissal.
+              presentation: 'card',
+              gestureEnabled: false,
               animation: reducedMotion ? 'fade' : 'slide_from_bottom',
               contentStyle: { backgroundColor: colors.camera },
             }}
@@ -194,7 +197,9 @@ export default function RootLayout() {
             <StatusBar style="dark" />
             <ReminderSync />
             <MotionConfig />
-            <RootStack />
+            <PointsRevealProvider>
+              <RootStack />
+            </PointsRevealProvider>
             {splashDone ? null : <SplashLayer onReveal={reveal} onDone={finishSplash} />}
           </View>
         </SplashRevealContext.Provider>

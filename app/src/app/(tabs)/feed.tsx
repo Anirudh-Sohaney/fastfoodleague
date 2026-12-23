@@ -17,6 +17,7 @@ import { BlockFace, BlockMap } from '@/components/BlockMap';
 import { Bell, ChevronLeft, ChevronRight, List, MessageCircle, Moon, Sun, Trophy, UserPlus } from '@/components/icons';
 import { ReportBlockSheet } from '@/components/ReportBlockSheet';
 import { useTabClearance } from '@/components/Screen';
+import { useLoggedChain } from '@/components/PointsReveal';
 import { BlockTitle } from '@/components/TabTitles';
 import { Button, EmptyState, IconButton, Press } from '@/components/ui';
 import { useChatList } from '@/data/chat';
@@ -60,6 +61,12 @@ export default function Feed() {
     setSelection(chain);
     setDismissed(false);
   }, []);
+  const loggedChain = useLoggedChain();
+  useFocusEffect(useCallback(() => {
+    if (!loggedChain) return;
+    setAll(false);
+    select(chainName(loggedChain));
+  }, [loggedChain, select]));
   const dismiss = useCallback(() => setDismissed(true), []);
   const [menu, setMenu] = useState<{ userId: string; postId: string } | null>(null);
   const noFriends = store.friends.length === 0;
