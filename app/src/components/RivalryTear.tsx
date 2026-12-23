@@ -104,6 +104,13 @@ export function RivalryTear({ children, replacement, onDone }: {
     return () => cancelAnimation(clock);
   }, [clock, height, nextHeight, onDone]);
 
+  // A tap finishes it at once. Cancelling first means the timing callback never calls onDone twice.
+  const skip = () => {
+    cancelAnimation(clock);
+    clock.set(1160);
+    onDone();
+  };
+
   const slot = useAnimatedStyle(() => {
     const remaining = (1 - progress(clock.get(), 800, 360)) ** 3;
     return height && nextHeight ? { height: nextHeight + (height - nextHeight) * remaining } : {};
@@ -125,7 +132,7 @@ export function RivalryTear({ children, replacement, onDone }: {
   }));
 
   return (
-    <Animated.View style={[styles.stage, slot]} pointerEvents="none" aria-hidden>
+    <Animated.View style={[styles.stage, slot]} pointerEvents="box-only" onTouchEnd={skip} aria-hidden>
       <Animated.View style={[styles.next, reveal]} onLayout={e => setNextHeight(e.nativeEvent.layout.height)}>
         {replacement}
       </Animated.View>

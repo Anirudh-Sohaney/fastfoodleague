@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, View, useWindowDimensions, type ImageSourcePropType } from 'react-native';
 import Animated, {
+  cancelAnimation,
   Easing,
   useAnimatedReaction,
   useAnimatedStyle,
@@ -126,6 +127,14 @@ export function AnimatedSplash({ onReveal, onDone }: { onReveal: () => void; onD
     [ready, reveal, end, onReveal, onDone],
   );
 
+  // A tap jumps past the entrance straight to the exit, which still plays so the reveal isn't a cut.
+  const skip = () => {
+    if (!ready || clock.get() >= reveal) return;
+    cancelAnimation(clock);
+    clock.set(reveal);
+    clock.set(withTiming(end, { duration: end - reveal, easing: Easing.linear }));
+  };
+
   const panel = useAnimatedStyle(() => {
     const t = clock.value;
     if (reduce) return { opacity: seg(t, 0, FADE) - seg(t, reveal, FADE), transform: [{ translateY: 0 }] };
@@ -145,7 +154,7 @@ export function AnimatedSplash({ onReveal, onDone }: { onReveal: () => void; onD
   const pivotY = ITEM / 2 + RADIUS;
 
   return (
-    <Animated.View pointerEvents="none" accessibilityLabel="Fast Food League" style={[StyleSheet.absoluteFill, styles.panel, panel]}>
+    <Animated.View onTouchEnd={skip} accessibilityLabel="Fast Food League" style={[StyleSheet.absoluteFill, styles.panel, panel]}>
       <View style={{ width: fanW, height: fanH }}>
         {FAN.map((src, i) => {
           const deg = -SPREAD / 2 + i * step;
