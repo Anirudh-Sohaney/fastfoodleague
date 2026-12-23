@@ -1,459 +1,445 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Fast Food League · Join the waitlist</title>
-<meta name="description" content="Fast Food League turns fast food spending into a friends leaderboard. Join the waitlist for Season 1.">
-<meta property="og:title" content="Fast Food League">
-<meta property="og:description" content="Your friends are about to see your drive-thru history. Join the waitlist.">
-<meta property="og:url" content="https://fastfoodleague.live">
-<meta property="og:type" content="website">
-<meta name="theme-color" content="#FAEB95">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23E65747'/%3E%3Ctext x='32' y='46' font-family='Georgia,serif' font-size='40' font-weight='700' text-anchor='middle' fill='%231F1A17'%3EF%3C/text%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&display=swap" rel="stylesheet">
-<style>
-  :root {
-    --bg: #FAEB95;
-    --ink: #1F1A17;
-    --red: #E65747;
-    --mustard: #F5C46B;
-    --mint: #90DCCA;
-    --paper: #FFFDF3;
-    --muted: #5A4E46;
-    --line: #EADFC0;
-    --display: Arial, Helvetica, sans-serif;
-    --body: Arial, Helvetica, sans-serif;
-    --mono: 'Courier Prime', 'Courier New', monospace;
-  }
-  * { box-sizing: border-box; }
-  [hidden] { display: none !important; }
-  html { scroll-behavior: smooth; }
-  body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--body); -webkit-font-smoothing: antialiased; }
-  a { color: var(--ink); }
-  a:hover { color: #B8392B; }
-  .wrap { max-width: 1120px; margin: 0 auto; padding-left: 24px; padding-right: 24px; }
-  .display, .logo, .btn, .rank, .step .num { font-family: var(--display); font-weight: 700; }
-  h1, h2, h3 { font-family: 'Arial Black', Arial, Helvetica, sans-serif; font-weight: 900; }
-  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-
-  /* Header */
-  .site-header { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; padding-top: 24px; padding-bottom: 24px; }
-  .logo { font-family: var(--display); font-size: 20px; letter-spacing: 0.02em; text-decoration: none; }
-  .pill { display: inline-flex; align-items: center; min-height: 44px; padding: 0 20px; border: 3px solid var(--ink); border-radius: 999px; font-weight: 700; font-size: 16px; text-decoration: none; }
-  .pill:hover { background: var(--ink); color: var(--bg); }
-
-  /* Hero */
-  .hero { display: flex; flex-wrap: wrap; gap: 56px; align-items: center; padding-top: 48px; padding-bottom: 80px; }
-  .hero-copy { flex: 1 1 460px; min-width: 0; display: flex; flex-direction: column; gap: 24px; }
-  .hero h1 { margin: 0; font-size: clamp(40px, 6vw, 68px); line-height: 1.02; letter-spacing: -0.01em; }
-  .lede { margin: 0; font-size: 20px; line-height: 1.5; max-width: 520px; }
-  #join { display: flex; flex-direction: column; gap: 12px; max-width: 540px; scroll-margin-top: 24px; }
-  .notify { align-self: flex-start; display: inline-flex; align-items: center; gap: 10px; margin: 0; padding: 10px 16px; background: var(--mint); border-radius: 999px; font-weight: 700; font-size: 17px; line-height: 1.3; }
-  .notify svg { flex: 0 0 auto; }
-  .signup { display: flex; flex-wrap: wrap; gap: 12px; margin: 0; }
-  .signup input[type=text]:not(.hp) { flex: 1 1 150px; }
-  .signup input[type=email] { flex: 2 1 220px; }
-  .signup input[type=email], .signup input[type=text]:not(.hp) { min-width: 0; min-height: 56px; padding: 0 18px; font-family: var(--body); font-size: 18px; color: var(--ink); background: var(--paper); border: 3px solid var(--ink); border-radius: 12px; }
-  .signup input::placeholder { color: #6B5F57; }
-  .signup input:focus { outline: 3px solid var(--mint); outline-offset: 2px; }
-  .btn { flex: 0 0 auto; min-height: 56px; padding: 0 26px; font-family: var(--display); font-size: 18px; color: var(--ink); background: var(--red); border: 3px solid var(--ink); border-radius: 12px; cursor: pointer; transition: transform .1s ease; }
-  .btn:hover { transform: translateY(-2px); }
-  .btn:active { transform: translateY(0); }
-  .btn:disabled { opacity: .6; cursor: wait; transform: none; }
-  .btn:focus-visible { outline: 3px solid var(--mint); outline-offset: 2px; }
-  .form-error { margin: 0; font-weight: 600; color: #9E2A1E; }
-  .signup input[aria-invalid="true"] { border-color: #B8392B; background: #FFF1EC; }
-  .hp { display: none; }
-
-  .receipt { background: var(--paper); border: 3px dashed var(--ink); border-radius: 4px; padding: 24px; font-family: var(--mono); font-size: 15px; line-height: 1.6; max-width: 420px; animation: print .5s ease-out; transform-origin: top; }
-  .receipt .center { text-align: center; }
-  .receipt .row { display: flex; justify-content: space-between; gap: 12px; }
-  .receipt hr { border: 0; border-top: 2px dashed var(--ink); margin: 12px 0; }
-  .receipt .email { overflow-wrap: anywhere; }
-  @keyframes print { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0 0 0 0); } }
-
-  /* Leaderboard preview */
-  .board-col { flex: 1 1 400px; min-width: 0; }
-  .board { background: var(--paper); border-radius: 18px; overflow: hidden; }
-  .board-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 20px; background: var(--mustard); }
-  .board-head .display { font-size: 18px; }
-  .tag { font-size: 13px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
-  .board ol { list-style: none; margin: 0; padding: 0; }
-  .board li { display: flex; align-items: center; gap: 14px; padding: 14px 20px; border-bottom: 2px solid var(--line); }
-  .board li:last-child { border-bottom: 0; }
-  .rank { width: 32px; font-family: var(--display); font-size: 20px; }
-  .avatar { display: flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 40px; height: 40px; border-radius: 50%; border: 2px solid var(--ink); font-weight: 700; font-size: 16px; }
-  .who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-  .who strong { font-size: 17px; }
-  .who span { font-size: 14px; color: var(--muted); }
-  .spent { font-family: var(--mono); font-weight: 700; font-size: 17px; }
-
-  /* How it works */
-  .dark { background: var(--ink); color: var(--bg); }
-  .section { padding-top: 80px; padding-bottom: 80px; display: flex; flex-direction: column; gap: 40px; }
-  .section h2 { margin: 0; font-size: clamp(32px, 4vw, 44px); line-height: 1.1; }
-  .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 24px; }
-  .step { display: flex; flex-direction: column; gap: 14px; padding: 28px; border: 3px solid var(--bg); border-radius: 16px; }
-  .step .num { display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; border-radius: 12px; color: var(--ink); font-family: var(--display); font-size: 22px; }
-  .step h3 { margin: 0; font-size: 22px; font-weight: 700; }
-  .step p { margin: 0; font-size: 17px; line-height: 1.5; color: #F3E6B0; }
-
-  /* Two ways */
-  .sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 28px; }
-  .side { display: flex; flex-direction: column; gap: 16px; padding: 32px; border-radius: 20px; }
-  .side .tag { font-size: 14px; letter-spacing: 0.08em; }
-  .side h3 { margin: 0; font-size: 30px; line-height: 1.1; }
-  .side p { margin: 0; font-size: 17px; line-height: 1.5; }
-
-  /* FAQ */
-  .faq { max-width: 820px; padding-top: 0; padding-bottom: 160px; gap: 24px; }
-  .faq-list { display: flex; flex-direction: column; gap: 12px; }
-  details { background: var(--paper); border-radius: 14px; padding: 20px 24px; }
-  summary { cursor: pointer; font-weight: 700; font-size: 19px; }
-  details p { margin: 12px 0 0; font-size: 17px; line-height: 1.5; }
-
-  /* Footer */
-  footer { border-top: 3px solid var(--ink); }
-  .footer-links { display: flex; gap: 16px; }
-  .footer-inner { display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; align-items: center; padding-top: 28px; padding-bottom: 28px; font-size: 15px; }
-
-  @media (prefers-reduced-motion: reduce) {
-    html { scroll-behavior: auto; }
-    .receipt { animation: none; }
-    .btn { transition: none; }
-  }
-</style>
-</head>
-<body>
-
-<header class="wrap site-header">
-  <a href="#top" class="logo">FAST FOOD LEAGUE</a>
-  <a href="#join" class="pill">Join the waitlist</a>
-</header>
-
-<main>
-  <section id="top" class="wrap hero">
-    <div class="hero-copy">
-      <h1 class="display">Your friends are about to see your drive-thru history.</h1>
-      <p class="lede">Fast Food League turns fast food spending into a friends leaderboard.</p>
-
-      <div id="join">
-        <p class="notify">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path></svg>
-          Sign up and you'll be notified the moment the app drops.
-        </p>
-        <form id="signup" class="signup" action="https://formspree.io/f/mkjbgjry" method="POST" novalidate>
-          <label for="name" class="sr-only">First name</label>
-          <input id="name" name="name" type="text" required autocomplete="given-name" maxlength="30" placeholder="First name">
-          <label for="email" class="sr-only">Email address</label>
-          <input id="email" name="email" type="email" required autocomplete="email" placeholder="you@email.com">
-          <input type="text" name="_gotcha" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
-          <button type="submit" class="btn">Claim my spot</button>
-        </form>
-        <p id="form-error" class="form-error" role="alert" hidden></p>
-
-        <div id="receipt" class="receipt" hidden aria-live="polite">
-          <div class="center" style="font-weight:700;font-size:17px">FAST FOOD LEAGUE</div>
-          <div class="center">WAITLIST RECEIPT</div>
-          <hr>
-          <div class="row"><span>1x Spot in line</span><span>$0.00</span></div>
-          <div class="row"><span>1x Season 1 invite</span><span>$0.00</span></div>
-          <div class="row"><span>Shame (pending)</span><span>TBD</span></div>
-          <hr>
-          <div class="email" id="receipt-name-row" hidden>CUSTOMER: <span id="receipt-name"></span></div>
-          <div class="email">SENT TO: <span id="receipt-email"></span></div>
-          <div class="center" style="margin-top:12px;font-weight:700">THANK YOU. COME AGAIN.</div>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fast Food League waitlist</title>
+    <meta
+      name="description"
+      content="Fast Food League turns your fast food runs into a friends leaderboard. Join the waitlist for the first invites."
+    />
+    <meta property="og:title" content="Fast Food League" />
+    <meta
+      property="og:description"
+      content="Your friends are about to see your drive-thru history. Join the waitlist."
+    />
+    <meta property="og:url" content="https://fastfoodleague.live" />
+    <meta name="theme-color" content="#FFEA93" />
+    <link rel="icon" href="a/ffl-favicon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700;800&family=Courier+Prime:wght@400;700&display=swap"
+      rel="stylesheet"
+    />
+    <meta property="og:type" content="website" />
+    <link rel="stylesheet" href="waitlist.css" />
+    <script src="signup.js" defer></script>
+    <script src="demo.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <section class="hero" id="top">
+        <div class="copy">
+          <h1 class="brand">
+            <span class="sr">Fast Food League</span>
+            <span class="fan" id="fan" aria-hidden="true"></span>
+            <span class="logo" aria-hidden="true">
+              <img src="a/logo-fast.png" alt="" style="animation-delay: 0.12s" />
+              <img src="a/logo-food.png" alt="" style="animation-delay: 0.21s" />
+              <img src="a/logo-league.png" alt="" style="animation-delay: 0.3s" />
+            </span>
+          </h1>
+          <p class="tag">Your friends are about to see your drive-thru history.</p>
+          <div id="join">
+            <form
+              id="signup"
+              class="signup"
+              action="https://formspree.io/f/mkjbgjry"
+              method="POST"
+              novalidate
+            >
+              <div class="row">
+                <label class="field"
+                  ><span class="sr">First name</span
+                  ><input
+                    id="name"
+                    name="name"
+                    aria-describedby="form-error"
+                    type="text"
+                    required
+                    autocomplete="given-name"
+                    maxlength="30"
+                    placeholder="First name"
+                /></label>
+                <label class="field"
+                  ><span class="sr">Email address</span
+                  ><input
+                    id="email"
+                    name="email"
+                    aria-describedby="form-error"
+                    type="email"
+                    required
+                    autocomplete="email"
+                    placeholder="you@email.com"
+                /></label>
+              </div>
+              <input
+                type="text"
+                name="_gotcha"
+                class="hp"
+                tabindex="-1"
+                autocomplete="off"
+                aria-hidden="true"
+              />
+              <button type="submit" class="btn">Claim my spot</button>
+              <p id="form-error" class="err" role="alert" hidden></p>
+            </form>
+            <div id="receipt" class="receipt" hidden tabindex="-1" aria-labelledby="receipt-title">
+              <div class="c" style="font-weight: 700; font-size: 17px">FAST FOOD LEAGUE</div>
+              <h2 class="c receipt-title" id="receipt-title">WAITLIST RECEIPT</h2>
+              <hr />
+              <div class="r"><span>1x Spot in line</span><span>$0.00</span></div>
+              <div class="r"><span>1x Season 1 invite</span><span>$0.00</span></div>
+              <div class="r"><span>Shame (pending)</span><span>TBD</span></div>
+              <hr />
+              <div class="em" id="rc-name-row" hidden>CUSTOMER: <span id="rc-name"></span></div>
+              <div class="em">SENT TO: <span id="rc-email"></span></div>
+              <div class="c" style="margin-top: 10px; font-weight: 700">THANK YOU. COME AGAIN.</div>
+            </div>
+          </div>
         </div>
-      </div>
-    </div>
 
-    <div class="board-col">
-      <div class="board" aria-label="Example leaderboard">
-        <div class="board-head">
-          <span class="display">This week's standings</span>
-          <span class="tag">Preview</span>
+        <div class="arena" id="arena">
+          <div class="fit" id="fit">
+            <img class="flo f1" src="a/fan-fries.png" alt="" />
+            <img class="flo f2" src="a/fan-burger.png" alt="" />
+            <div class="live" id="live" role="status" aria-live="polite"></div>
+            <div class="tilt" id="tilt">
+              <div class="stack" aria-hidden="true"></div>
+              <div class="board stk" id="board">
+                <svg
+                  class="hos"
+                  id="hos"
+                  viewBox="0 0 624 150"
+                  role="img"
+                  aria-label="Hall of Shame"
+                ></svg>
+                <div class="seg" id="bseg" role="group" aria-label="Leaderboard">
+                  <i></i>
+                  <button type="button" aria-pressed="true" data-v="friends">Friends</button>
+                  <button type="button" aria-pressed="false" data-v="everyone">Everyone</button>
+                </div>
+                <div class="podium" id="podium" role="list" aria-label="Top three"></div>
+                <div class="list" id="list" role="list"></div>
+                <div class="mine" id="mine"></div>
+                <p class="sample">Sample players, this week.</p>
+              </div>
+            </div>
+          </div>
         </div>
-        <ol>
-          <li><span class="rank">1</span><span class="avatar" style="background:#E65747">J</span><span class="who"><strong>Jake</strong><span>Drive-Thru Demon</span></span><span class="spent">$142</span></li>
-          <li><span class="rank">2</span><span class="avatar" style="background:#F5C46B">M</span><span class="who"><strong>Maya</strong><span>Baja Blast Addict</span></span><span class="spent">$97</span></li>
-          <li><span class="rank">3</span><span class="avatar" style="background:#90DCCA">D</span><span class="who"><strong>Dev</strong><span>The Tourist</span></span><span class="spent">$81</span></li>
-          <li><span class="rank">4</span><span class="avatar" style="background:#FAEB95">Y</span><span class="who"><strong>You</strong><span>Unverified (suspicious)</span></span><span class="spent">$??</span></li>
-        </ol>
-      </div>
-    </div>
-  </section>
+      </section>
 
-  <section class="dark">
-    <div class="wrap section">
-      <h2 class="display">How the league works</h2>
-      <div class="steps">
-        <div class="step">
-          <span class="num" style="background:#E65747">1</span>
-          <h3>Log it or link it</h3>
-          <p>Snap a receipt, log a run by hand, or link a card to go Verified. We only keep fast food purchases.</p>
+      <section class="red band">
+        <div class="wrap">
+          <h2>Eat. Snap. Get exposed.</h2>
+          <div class="steps">
+            <article class="step stk">
+              <div class="art" style="background: var(--soft)">
+                <img src="a/fan-burger.png" alt="" style="height: 96px; transform: rotate(-8deg)" />
+              </div>
+              <h3>Snap the receipt</h3>
+              <p>$1 = 1 point. Up to $30 a run.</p>
+            </article>
+            <article class="step stk">
+              <div class="art" style="background: #b8e68f">
+                <img src="a/taco.png" alt="" style="height: 130px" />
+              </div>
+              <h3>Unlock the block</h3>
+              <p>Every new chain gets a shop.</p>
+            </article>
+            <article class="step stk">
+              <div class="art" style="background: var(--red)">
+                <img src="a/face4.png" alt="" style="height: 88px" /><img
+                  src="a/face1.png"
+                  alt=""
+                  style="height: 64px; margin-left: -14px; margin-top: 40px"
+                />
+              </div>
+              <h3>Expose your friends</h3>
+              <p>Leaderboards, badges, rivalries.</p>
+            </article>
+          </div>
         </div>
-        <div class="step">
-          <span class="num" style="background:#F5C46B">2</span>
-          <h3>Get ranked with friends</h3>
-          <p>Add your friends, earn badges, and start rivalries</p>
+      </section>
+
+      <section class="story" id="story" aria-label="How Fast Food League works">
+        <div class="pinbox">
+          <div class="stext" id="stext">
+            <div class="sx">
+              <h2>The Block</h2>
+              <p>Unlock restaurants by visiting them. Every run earns points.</p>
+            </div>
+            <div class="sx">
+              <h2>View Friends</h2>
+              <p>See where your friends have been eating this week.</p>
+            </div>
+            <div class="sx">
+              <h2>Earn Badges</h2>
+              <p>Earn badges for your fast food habits.</p>
+            </div>
+            <div class="sx">
+              <h2>Run Rivalries</h2>
+              <p>Challenge a friend. Whoever eats more wins a 1.5x Power Day.</p>
+            </div>
+            <div class="sx">
+              <h2>Get Ranked</h2>
+              <p>Get ranked among your friends, and against everyone.</p>
+            </div>
+            <div class="dots" id="dots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+          </div>
+          <div class="svis" id="svis">
+            <div class="design" id="design">
+              <div class="isl" id="islw"><div class="world" id="world"></div></div>
+              <div class="frame" id="frame"></div>
+
+              <div class="card cvisit stk" id="cVisit">
+                <div class="vh"><b>Taco Bell</b><span>2 visits this week</span></div>
+                <div class="vrow">
+                  <img src="a/face0.png" alt="" />
+                  <div><b>Jake</b><small>Today · 2:13 AM</small></div>
+                  <span class="vp">+22 pts</span>
+                </div>
+                <div class="vrow">
+                  <img src="a/face2.png" alt="" />
+                  <div><b>Maya</b><small>Thu · 11:48 PM</small></div>
+                  <span class="vp">+17 pts</span>
+                </div>
+              </div>
+
+              <div class="card cprof stk" id="cProf">
+                <span class="slot pslot" id="slotProf"></span>
+                <span class="tchip">Drive-Thru Demon</span>
+                <b class="pname">Jake</b>
+                <span class="puser">@jakeyb</span>
+                <span class="pstreak"
+                  ><svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="#FF8A3D"
+                    stroke="#E65747"
+                    stroke-width="2.25"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.07-2.14-.22-4.05 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.15.43-2.29 1-3a2.5 2.5 0 0 0 2.5 2.5z"
+                    /></svg
+                  >12-day streak</span
+                >
+                <div class="strip">
+                  <div class="cells">
+                    <div><b class="acc" id="pPts">210</b><small>Points</small></div>
+                    <div><b>#1</b><small>Rank</small></div>
+                    <div><b>2–1</b><small>Vs you</small></div>
+                  </div>
+                  <small class="foot">11 runs · mostly Taco Bell</small>
+                </div>
+                <div class="bgrid" id="bgrid"></div>
+              </div>
+
+              <div class="card criv stk" id="cRiv">
+                <div class="rtop">
+                  <svg
+                    width="17"
+                    height="17"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="#000"
+                    stroke-width="2.4"
+                    stroke-linecap="round"
+                    aria-hidden="true"
+                  >
+                    <circle cx="12" cy="12" r="10" />
+                    <path d="M12 6v6l4 2" /></svg
+                  ><span>4 days left</span
+                  ><svg width="22" height="22" viewBox="0 0 24 24" fill="#000" aria-hidden="true">
+                    <circle cx="5" cy="12" r="2" />
+                    <circle cx="12" cy="12" r="2" />
+                    <circle cx="19" cy="12" r="2" />
+                  </svg>
+                </div>
+                <div class="vs">
+                  <div class="side">
+                    <span class="slot" id="slotRivYou"></span><b>You</b
+                    ><span class="score" id="rMine">86</span>
+                  </div>
+                  <span class="vsb"
+                    ><svg viewBox="0 0 60 54" aria-hidden="true">
+                      <path
+                        d="M3 8L20 14 27 2 37 13 55 5 51 22 59 30 45 36 48 51 29 43 18 51 16 39 2 41 8 27Z"
+                        fill="#FFCE37"
+                        stroke="#000"
+                        stroke-width="2.5"
+                        stroke-linejoin="round"
+                      /></svg
+                    ><b>VS</b></span
+                  >
+                  <div class="side">
+                    <span class="slot" id="slotRivJake"></span><b>Jake</b
+                    ><span class="score" id="rTheirs">112</span>
+                  </div>
+                </div>
+                <div class="tugf" id="tug"></div>
+                <p class="lead" id="rLead">Jake leads by 26 pts</p>
+                <div class="stakes">
+                  <span>Winner <b>1.5×</b></span
+                  ><span class="pd">Power Day</span><span>Loser <b>0.75×</b></span>
+                </div>
+              </div>
+
+              <div class="card crank stk" id="cRank">
+                <svg
+                  class="hos"
+                  id="hos2"
+                  viewBox="0 0 624 150"
+                  role="img"
+                  aria-label="Hall of Shame"
+                ></svg>
+                <div class="seg mini" aria-hidden="true">
+                  <i></i><span>Friends</span><span>Everyone</span>
+                </div>
+                <div class="rpod">
+                  <div class="spot">
+                    <span class="slot sm" id="slotRankYou"></span><span class="nm">You</span>
+                    <div class="blk" data-h="100" style="background: #f5c46b">
+                      <b>2</b><small>186 pts</small>
+                    </div>
+                  </div>
+                  <div class="spot">
+                    <span class="crown"
+                      ><svg
+                        width="30"
+                        height="30"
+                        viewBox="0 0 24 24"
+                        fill="#F5C46B"
+                        stroke="#000"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="M11.56 3.27a.5.5 0 0 1 .88 0l2.95 5.6a1 1 0 0 0 1.52.3l4.27-3.67a.5.5 0 0 1 .8.52l-2.83 10.25a1 1 0 0 1-.96.73H5.81a1 1 0 0 1-.96-.73L2.02 6.02a.5.5 0 0 1 .8-.52l4.27 3.67a1 1 0 0 0 1.52-.3z"
+                        />
+                        <path d="M5 21h14" /></svg></span
+                    ><span class="slot" id="slotRankJake"></span><span class="nm">Jake</span>
+                    <div class="blk first" data-h="128" style="background: #e65747">
+                      <b>1</b><small>210 pts</small>
+                    </div>
+                  </div>
+                  <div class="spot">
+                    <img class="pav" src="a/face2.png" alt="" /><span class="nm">Maya</span>
+                    <div class="blk" data-h="82" style="background: #fff8e1">
+                      <b>3</b><small>150 pts</small>
+                    </div>
+                  </div>
+                </div>
+                <div class="list rl" id="rlist">
+                  <div class="brow">
+                    <span class="rk">4</span><img src="a/face3.png" alt="" /><span class="nm"
+                      ><span>Dev</span></span
+                    ><span class="mv" style="color: #3f7a1e">▲1</span><span class="pt">120</span>
+                  </div>
+                  <div class="brow">
+                    <span class="rk">5</span><img src="a/face4.png" alt="" /><span class="nm"
+                      ><span>Priya</span></span
+                    ><span class="mv" style="color: #d90000">▼1</span><span class="pt">96</span>
+                  </div>
+                  <div class="brow">
+                    <span class="rk">6</span><img src="a/face1.png" alt="" /><span class="nm"
+                      ><span>Sam</span></span
+                    ><span class="mv" style="color: #5c5c5c">–</span><span class="pt">71</span>
+                  </div>
+                </div>
+                <p class="sample">Sample players, all time.</p>
+              </div>
+
+              <div class="actor" id="aJake" aria-hidden="true">
+                <i class="fire"></i><i class="rim"></i><img src="a/face0.png" alt="" />
+              </div>
+              <div class="actor" id="aYou" aria-hidden="true">
+                <i class="rim"></i><span class="you">Y</span>
+              </div>
+            </div>
+          </div>
         </div>
+      </section>
+
+      <section class="band faqsec" id="faq">
+        <div class="wrap faq">
+          <h2>Questions</h2>
+          <details>
+            <summary>How do points work?</summary>
+            <p>
+              Snap your receipt. Every dollar is a point, up to $30 a run, so more runs beat one
+              huge order.
+            </p>
+          </details>
+          <details>
+            <summary>Do I have to link my bank or card?</summary>
+            <p>
+              No. You log runs with a photo of the receipt. We keep the restaurant, total and time,
+              and delete the photo after 24 hours.
+            </p>
+          </details>
+          <details>
+            <summary>What do my friends see?</summary>
+            <p>
+              Which chain you hit and when, your points, streak and badges. Never the receipt photo,
+              your order total or the store's address.
+            </p>
+          </details>
+          <details>
+            <summary>How do rivalries work?</summary>
+            <p>
+              Challenge a friend or anyone on the app for 3 days, 1 week or 2 weeks. Whoever scores
+              more wins. The next day, the winner's runs earn 1.5x and the loser's earn 0.75x.
+            </p>
+          </details>
+          <details>
+            <summary>What do strangers see?</summary>
+            <p>
+              On the Everyone board, only your username, title, rank, badges and points. You can
+              hide from that board in settings.
+            </p>
+          </details>
+          <details>
+            <summary>Is it free? Who can join?</summary>
+            <p>
+              Free, for anyone 13 or older on iPhone or Android. The waitlist gets the first
+              invites.
+            </p>
+          </details>
+        </div>
+      </section>
+
+      <section class="band" style="padding-top: 0">
+        <div class="wrap end">
+          <div class="faces" aria-hidden="true">
+            <img src="a/face0.png" alt="" /><img src="a/face2.png" alt="" /><img
+              src="a/face1.png"
+              alt=""
+            /><img src="a/face3.png" alt="" /><img src="a/face4.png" alt="" />
+          </div>
+          <h2>Your block is empty.<br />That's suspicious.</h2>
+          <a class="btn" href="#top">Claim my spot</a>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="wrap fin">
+        <span class="mini" role="img" aria-label="Fast Food League"
+          ><img src="a/logo-fast.png" alt="" /><img src="a/logo-food.png" alt="" /><img
+            src="a/logo-league.png"
+            alt=""
+        /></span>
+        <span>Not affiliated with any restaurant. Free. 13+. Photos deleted after 24 hours.</span>
+        <nav><a href="/privacy">Privacy</a><a href="/terms">Terms</a></nav>
       </div>
-    </div>
-  </section>
-
-  <section class="wrap section" style="padding-top:88px;padding-bottom:88px">
-    <h2 class="display">Two ways to win</h2>
-    <div class="sides">
-      <div class="side" style="background:#E65747">
-        <span class="tag">The Hall of Shame</span>
-        <h3 class="display">Spend the most</h3>
-        <p>Top the spending board, rack up 2 AM multipliers, and collect titles like Drive-Thru Demon.</p>
-      </div>
-      <div class="side" style="background:#90DCCA">
-        <span class="tag">The Clean Streak</span>
-        <h3 class="display">Cut back</h3>
-        <p>Go days without a drive-thru, keep your streak alive, and win Most Improved.</p>
-      </div>
-    </div>
-  </section>
-
-  <section class="wrap section faq">
-    <h2 class="display">Questions</h2>
-    <div class="faq-list">
-      <details>
-        <summary>Do you see my whole bank account?</summary>
-        <p>No. Linking a card is optional. If you do, we filter out everything except fast food purchases and only keep the restaurant, amount and time. We can't move money.</p>
-      </details>
-      <details>
-        <summary>Do I have to link my bank?</summary>
-        <p>No. You can log purchases by hand or scan receipts. Linking gets you a Verified badge and makes you eligible for prizes.</p>
-      </details>
-      <details>
-        <summary>Is it free?</summary>
-        <p>Yes. Joining the waitlist and playing are free.</p>
-      </details>
-    </div>
-  </section>
-</main>
-
-<footer>
-  <div class="wrap footer-inner">
-    <span class="display">FAST FOOD LEAGUE</span>
-    <span>Not affiliated with any restaurant. Eat responsibly. Or don't.</span>
-    <span class="footer-links"><a href="/privacy">Privacy</a><a href="/terms">Terms</a></span>
-  </div>
-</footer>
-
-<script>
-  (function () {
-    var form = document.getElementById('signup');
-    var input = document.getElementById('email');
-    var button = form.querySelector('button');
-    var error = document.getElementById('form-error');
-    var receipt = document.getElementById('receipt');
-
-    var STORE_KEY = 'ffl_waitlist_email';
-
-    function showError(msg) {
-      error.textContent = msg;
-      error.hidden = false;
-    }
-
-    var NAME_KEY = 'ffl_waitlist_name';
-    var nameInput = document.getElementById('name');
-
-    function showReceipt(email, name) {
-      document.getElementById('receipt-email').textContent = email;
-      document.getElementById('receipt-name').textContent = name || '';
-      document.getElementById('receipt-name-row').hidden = !name;
-      receipt.hidden = false;
-    }
-
-    // Bring the receipt back after a reload
-    try {
-      var saved = localStorage.getItem(STORE_KEY);
-      if (saved) showReceipt(saved, localStorage.getItem(NAME_KEY));
-    } catch (err) {}
-
-    // ---- Signup checks: block obvious joke names and fake emails ----
-    var JOKE_NAMES = ['test', 'testing', 'tester', 'asdf', 'asdfgh', 'qwerty', 'fake', 'none', 'nobody', 'noname',
-      'no name', 'anon', 'anonymous', 'unknown', 'name', 'first name', 'firstname', 'user', 'admin', 'null',
-      'undefined', 'na', 'n a', 'idk', 'lol', 'lmao', 'bruh', 'deez nuts', 'deez', 'ligma', 'sugma', 'joe mama',
-      'yo mama', 'your mom', 'ur mom', 'ben dover', 'mike hunt', 'hugh jass', 'mike oxlong', 'hugh mungus',
-      'amanda hugginkiss', 'seymour butz', 'harry balls', 'phil mccracken', 'barack obama', 'donald trump',
-      'joe biden', 'elon musk', 'mr beast', 'mrbeast', 'ronald mcdonald', 'skibidi', 'rizz', 'sigma', 'gyatt',
-      'among us', 'sus', 'hello', 'hi', 'hey', 'nope', 'no', 'yes', 'xxx', 'abc', 'aaa', 'bob bob'];
-    // Text is normalized before checking: lowercase, accents removed, look-alike numbers and
-    // symbols swapped for letters (n1gg@ -> nigga), everything but letters removed, and repeated
-    // letters squashed (niiigga -> niga). So the lists below are written in that squashed form.
-    // Patterns blocked anywhere inside a name or email (they don't occur in real names)
-    var BAD_PATTERNS = [
-      /nig(a|ah|uh|[aeiouy]r|r)/, /negro/, /fu?ck/, /fuk/, /fvck/, /bia?tch/, /cunt/, /retard/, /porn/,
-      /whore/, /slut/, /pusy/, /penis/, /vagina/, /hitler/, /nazi/, /dildo/, /wank/, /fagot/, /wetback/,
-      /beaner/, /trany/, /rapist/, /molest/, /pedo/, /kys/, /kilyourself/, /heil/, /kkk/
-    ];
-    // Words only blocked when they stand on their own (so names like Shital, Analia or Hancock still work)
-    var BAD_WORDS = ['shit', 'shity', 'shithead', 'cock', 'cum', 'anal', 'sex', 'sexy', 'bobies',
-      'tits', 'tity', 'bals', 'but', 'buthole', 'pop', 'pe', 'fart', 'as', 'ashole', 'dumbas', 'damn',
-      'hel', 'crap', 'pis', 'fag', 'dick', 'dickhead', 'nuts', 'kike', 'spic', 'chink', 'gok',
-      'dyke', 'rape', 'jiz', 'jizm', 'twat', 'prick', 'skank', 'hoe'];
-    var LEET = { '0': 'o', '1': 'i', '!': 'i', '|': 'i', '3': 'e', '4': 'a', '@': 'a', '5': 's', '$': 's',
-      '6': 'g', '9': 'g', '7': 't', '+': 't', '8': 'b', '2': 'z' };
-
-    function normalize(s) {
-      return s.toLowerCase()
-        .normalize('NFD').replace(/[̀-ͯ]/g, '')
-        .replace(/[01!|3@4$5679+82]/g, function (c) { return LEET[c] || c; })
-        .replace(/[^a-z]/g, '')
-        .replace(/([a-z])\1+/g, '$1');
-    }
-    var FAKE_DOMAINS = ['example.com', 'example.org', 'example.net', 'test.com', 'test.org', 'fake.com',
-      'email.test', 'mailinator.com', 'guerrillamail.com', 'guerrillamail.net', 'sharklasers.com',
-      '10minutemail.com', 'tempmail.com', 'temp-mail.org', 'tempmail.net', 'yopmail.com', 'trashmail.com',
-      'getnada.com', 'dispostable.com', 'maildrop.cc', 'throwawaymail.com', 'fakeinbox.com', 'mailnesia.com',
-      'mintemail.com', 'emailondeck.com', 'mohmal.com', 'burnermail.io', 'spamgourmet.com', 'tempinbox.com',
-      'discard.email', 'mailcatch.com', 'mytemp.email', 'tempr.email', 'moakt.com', 'inboxkitten.com'];
-    var FAKE_LOCALS = ['test', 'testing', 'asdf', 'qwerty', 'fake', 'none', 'nope', 'no', 'null', 'abc',
-      'abc123', 'aaa', 'xxx', 'user', 'email', 'mail', 'noreply', 'no-reply', 'admin', 'nobody', 'anon',
-      'example', 'sample', 'demo', 'spam', 'junk', 'idk', 'lol', 'deeznuts', 'ligma', 'joemama'];
-    var DOMAIN_TYPOS = {
-      'gmial.com': 'gmail.com', 'gamil.com': 'gmail.com', 'gmai.com': 'gmail.com', 'gmal.com': 'gmail.com',
-      'gmaill.com': 'gmail.com', 'gnail.com': 'gmail.com', 'gmail.co': 'gmail.com', 'gmail.con': 'gmail.com',
-      'gmail.cm': 'gmail.com', 'gmail.om': 'gmail.com', 'hotmial.com': 'hotmail.com', 'hotmai.com': 'hotmail.com',
-      'hotmail.con': 'hotmail.com', 'yahooo.com': 'yahoo.com', 'yaho.com': 'yahoo.com', 'yahoo.con': 'yahoo.com',
-      'outlok.com': 'outlook.com', 'outlook.con': 'outlook.com', 'iclod.com': 'icloud.com', 'icloud.con': 'icloud.com'
-    };
-
-    function simplify(s) {
-      return s.toLowerCase().replace(/[’']/g, '').replace(/[^a-zÀ-ɏ]+/g, ' ').trim();
-    }
-
-    function hasBadRoot(s) {
-      var squashed = normalize(s);
-      return BAD_PATTERNS.some(function (re) { return re.test(squashed); });
-    }
-
-    function hasBadWord(s) {
-      if (hasBadRoot(s)) return true;
-      return s.split(/[\s._+-]+/).some(function (w) { return BAD_WORDS.indexOf(normalize(w)) !== -1; });
-    }
-
-    // Common providers we know are real; anything else gets a quick "does this domain exist" check
-    var KNOWN_DOMAINS = ['gmail.com', 'icloud.com', 'me.com', 'mac.com', 'yahoo.com', 'outlook.com',
-      'hotmail.com', 'live.com', 'msn.com', 'aol.com', 'proton.me', 'protonmail.com'];
-
-    function domainCanReceiveMail(domain) {
-      if (KNOWN_DOMAINS.indexOf(domain) !== -1) return Promise.resolve(true);
-      var ask = function (type) {
-        var ctrl = 'AbortController' in window ? new AbortController() : null;
-        var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 3000);
-        return fetch('https://cloudflare-dns.com/dns-query?name=' + encodeURIComponent(domain) + '&type=' + type, {
-          headers: { 'Accept': 'application/dns-json' },
-          signal: ctrl ? ctrl.signal : undefined
-        }).then(function (r) { clearTimeout(timer); return r.json(); });
-      };
-      return ask('MX').then(function (mx) {
-        if (mx.Status === 3) return false; // domain doesn't exist
-        if (mx.Answer && mx.Answer.some(function (a) { return a.type === 15; })) return true;
-        return ask('A').then(function (a) {
-          return !!(a.Answer && a.Answer.some(function (x) { return x.type === 1; }));
-        });
-      }).catch(function () { return true; }); // if the lookup fails, don't block a real person
-    }
-
-    function checkName(name) {
-      if (!name) return 'Please add your first name.';
-      if (name.length < 2) return 'Please enter your full first name.';
-      if (!/^[\p{L}][\p{L}\p{M} '’.-]*$/u.test(name)) return 'Names can only use letters, spaces, hyphens and apostrophes.';
-      if (name.split(/\s+/).length > 3) return 'Just your first name is fine.';
-      var simple = simplify(name);
-      var squashedJokes = JOKE_NAMES.map(normalize);
-      if (JOKE_NAMES.indexOf(simple) !== -1 || squashedJokes.indexOf(normalize(name)) !== -1) {
-        return 'Nice try. What’s your real name?';
-      }
-      if (hasBadWord(name)) return 'Let’s keep it clean. What’s your real name?';
-      if (/(.)\1\1/i.test(name)) return 'That doesn’t look like a real name.';
-      var latin = name.replace(/[^a-z]/gi, '');
-      if (latin.length === name.replace(/[\s'’.-]/g, '').length && latin.length > 3 && !/[aeiouy]/i.test(latin)) {
-        return 'That doesn’t look like a real name.';
-      }
-      return '';
-    }
-
-    function checkEmail(email) {
-      var e = email.toLowerCase();
-      if (!e) return 'Please add your email.';
-      if (!/^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(e) || /\.\./.test(e)) {
-        return 'That email looks off. Check for typos?';
-      }
-      var parts = e.split('@'), local = parts[0], domain = parts[1];
-      if (DOMAIN_TYPOS[domain]) return 'Did you mean ' + local + '@' + DOMAIN_TYPOS[domain] + '?';
-      if (/\.(con|cmo|coom|comm|cpm)$/.test(domain)) return 'Check the end of your email. Did you mean .com?';
-      var isFakeDomain = FAKE_DOMAINS.some(function (d) { return domain === d || domain.slice(-(d.length + 1)) === '.' + d; });
-      if (isFakeDomain || /^(test|fake|temp|trash|spam)/.test(domain)) return 'Please use a real email you check, not a throwaway.';
-      if (FAKE_LOCALS.indexOf(local.replace(/[0-9]+$/, '')) !== -1) return 'Please use your real email.';
-      if (hasBadWord(local)) return 'Please use your real email.';
-      if (hasBadRoot(domain.split('.')[0])) return 'Please use your real email.';
-      if (/(.)\1{4,}/.test(local) || /[bcdfghjklmnpqrstvwxz]{7,}/.test(local)) return 'That email doesn’t look real.';
-      return '';
-    }
-
-    function markField(field, bad) {
-      if (bad) field.setAttribute('aria-invalid', 'true');
-      else field.removeAttribute('aria-invalid');
-    }
-
-    form.addEventListener('submit', function (e) {
-      e.preventDefault();
-      error.hidden = true;
-      var email = input.value.trim();
-      var name = nameInput.value.trim().replace(/\s+/g, ' ');
-      var nameProblem = checkName(name);
-      var emailProblem = checkEmail(email);
-      markField(nameInput, !!nameProblem);
-      markField(input, !!emailProblem);
-      if (nameProblem || emailProblem) {
-        showError(nameProblem || emailProblem);
-        (nameProblem ? nameInput : input).focus();
-        return;
-      }
-      nameInput.value = name;
-      input.value = email;
-      button.disabled = true;
-      button.textContent = 'Saving your spot...';
-
-      domainCanReceiveMail(email.split('@')[1].toLowerCase()).then(function (ok) {
-        if (!ok) {
-          markField(input, true);
-          throw new Error('bad-domain');
-        }
-        return fetch(form.action, {
-          method: 'POST',
-          body: new FormData(form),
-          headers: { 'Accept': 'application/json' }
-        });
-      }).then(function (res) {
-        if (!res.ok) throw new Error('bad response');
-        try {
-          localStorage.setItem(STORE_KEY, email);
-          localStorage.setItem(NAME_KEY, name);
-        } catch (err) {}
-        showReceipt(email, name);
-        form.reset();
-        button.disabled = false;
-        button.textContent = 'Claim my spot';
-      }).catch(function (err) {
-        showError(err && err.message === 'bad-domain'
-          ? 'That email domain doesn’t exist. Check for typos?'
-          : 'Something went wrong. Please try again in a minute.');
-        button.disabled = false;
-        button.textContent = 'Claim my spot';
-      });
-    });
-  })();
-</script>
-</body>
+    </footer>
+  </body>
 </html>
