@@ -1,0 +1,4 @@
+
+# OS / archive artifacts
+*.zip
+*.zip:*Zone.Identifier
