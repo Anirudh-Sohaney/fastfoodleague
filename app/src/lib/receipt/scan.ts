@@ -6,7 +6,7 @@ import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import type { ParsedReceipt } from '@/data/types';
 import { supabase } from '@/lib/supabase';
 import { uuid } from '@/lib/uuid';
-import { parseReceipt, toRows, type OcrLine, type ParseResult, type ReadReceipt } from './parse';
+import { parseReceipt, toRows, type Missing, type OcrLine, type ParseResult, type ReadReceipt } from './parse';
 
 export type CaptureToken = { token: string; expiresAt: number };
 export type Outcome =
@@ -58,7 +58,12 @@ export async function readPhoto(
     return null;
   }
   if (lines.length === 0) return null;
-  return { parsed: parseReceipt(lines, now), text: toRows(lines).join('\n') };
+  const parsed = parseReceipt(lines, now);
+  // TESTING ONLY (local test builds): keep what was read so a misread can be replayed. Never blocks the scan.
+  if (process.env.EXPO_PUBLIC_DEV_SKIP === '1') {
+    void supabase.from('scan_debug').insert({ lines, parsed }).then(() => {}, () => {});
+  }
+  return { parsed, text: toRows(lines).join('\n') };
 }
 
 /** What the confirm sheet shows. */
@@ -110,10 +115,65 @@ export async function submitReceipt(
     const body = await error.context.json().catch(() => ({}));
     if (body.error === 'duplicate') return { kind: 'duplicate' };
     if (body.error === 'unverified') return { kind: 'unverified' };
-    if (body.error === 'too_many') return { kind: 'error', message: 'Too many receipts this hour. Try again later.' };
+    if (body.error === 'too_many') return { kind: 'error', message: 'You can log 10 receipts an hour. Try again in a bit.' };
     return { kind: 'error', message: NETWORK };
   }
   if (data?.status === 'counted') return { kind: 'counted', points: data.points };
   if (data?.status === 'held') return { kind: 'held' };
   return { kind: 'error', message: NETWORK };
+}
+
+export type Problem = { title: string; body: string };
+
+const HOLD_STEADY = 'Lay it flat in good light, fill the frame and hold steady.';
+
+/** What to tell the user when the photo couldn't be read, by the first field that's missing. */
+export function readProblem(missing: Missing[]): Problem {
+  if (missing.length >= 3) return { title: 'Couldn’t read the receipt', body: HOLD_STEADY };
+  switch (missing[0]) {
+    case 'chain':
+      return {
+        title: 'Couldn’t find the restaurant',
+        body: 'Get the restaurant name at the top of the receipt in frame. Only supported chains count, like McDonald’s, Taco Bell and Chick-fil-A.',
+      };
+    case 'date':
+      return { title: 'Couldn’t read the date', body: `Get the date on the receipt in frame. ${HOLD_STEADY}` };
+    case 'time':
+      return { title: 'Couldn’t read the time', body: `Get the time printed by the date in frame. ${HOLD_STEADY}` };
+    default:
+      return { title: 'Couldn’t read the total', body: `Get the line that says TOTAL in frame. ${HOLD_STEADY}` };
+  }
+}
+
+/**
+ * The server's public receipt rules, checked on the phone first so the user hears exactly
+ * what's wrong. Keep in step with record_receipt. The anti-cheat checks stay server-only.
+ */
+export function ruleProblem(r: ReadReceipt, now = Date.now()): Problem | null {
+  const at = Date.parse(r.purchasedAt);
+  if (at > now + 10 * 60_000) {
+    return { title: 'The date looks wrong', body: 'The receipt reads as a future date. Rescan with the date and time in focus.' };
+  }
+  if (at < now - 48 * 3600_000) {
+    return { title: 'This receipt is too old', body: 'Receipts count for 48 hours after the order. Log your next one sooner.' };
+  }
+  if (r.totalCents < 100) return readProblem(['total']);
+  return null;
+}
+
+/**
+ * Asks the server whether this receipt was already logged or the hourly limit is reached,
+ * before the confirm sheet. A failed check returns null: submit-receipt still decides.
+ */
+export async function precheckProblem(r: ReadReceipt): Promise<Problem | null> {
+  const { data } = await supabase.rpc('check_receipt', {
+    chain: r.chain,
+    store_number: r.storeNumber,
+    purchased_at: r.purchasedAt,
+    total_cents: r.totalCents,
+    order_number: r.orderNumber,
+  });
+  if (data === 'duplicate') return { title: 'Already logged', body: 'This receipt was already logged. Each receipt counts once.' };
+  if (data === 'too_many') return { title: 'That’s 10 this hour', body: 'You can log 10 receipts an hour. Try again in a bit.' };
+  return null;
 }

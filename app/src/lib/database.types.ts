@@ -456,6 +456,12 @@ export type Database = {
           },
         ];
       };
+      scan_debug: {
+        Row: { created_at: string; id: number; lines: Json; parsed: Json; user_id: string };
+        Insert: { lines: Json; parsed: Json };
+        Update: Record<string, never>;
+        Relationships: [];
+      };
       user_badges: {
         Row: {
           badge_id: string;
@@ -609,6 +615,10 @@ export type Database = {
         Returns: Json;
       };
       capture_token: { Args: Record<PropertyKey, never>; Returns: Json };
+      check_receipt: {
+        Args: { chain: string; order_number: string | null; purchased_at: string; store_number: string | null; total_cents: number };
+        Returns: string | null;
+      };
       create_rivalry: {
         Args: { length_days: number; opponent: string };
         Returns: string;

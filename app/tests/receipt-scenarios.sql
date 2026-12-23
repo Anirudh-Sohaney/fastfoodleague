@@ -31,6 +31,13 @@ select pg_temp.ok(pg_temp.fails($$select public.record_receipt(pg_temp.uid(2), '
   (select purchased_at from public.visits where user_id = pg_temp.uid(1) and chain = 'Taco Bell'), 1247, '4471', 'x')$$,
   'duplicate_receipt'), 'same receipt rejected for another user');
 
+-- The pre-check before the confirm sheet agrees with record_receipt's fingerprint.
+select set_config('request.jwt.claim.sub', pg_temp.uid(2)::text, true);
+select pg_temp.ok(public.check_receipt('Taco Bell', '031245',
+  (select purchased_at from public.visits where user_id = pg_temp.uid(1) and chain = 'Taco Bell'), 1247, '4471') = 'duplicate',
+  'pre-check spots an already logged receipt');
+select pg_temp.ok(public.check_receipt('Taco Bell', '031245', now(), 999, '1') is null, 'pre-check passes a new receipt');
+
 -- Field rules.
 select pg_temp.ok(pg_temp.fails($$select pg_temp.log(2, 'Joe''s Diner', 900)$$, 'invalid_receipt'), 'unsupported chain');
 select pg_temp.ok(pg_temp.fails($$select pg_temp.log(2, 'Sonic', 900, '1', 49 * 60)$$, 'invalid_receipt'), 'older than 48 hours');
