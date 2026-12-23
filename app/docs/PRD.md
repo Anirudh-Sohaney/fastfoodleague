@@ -51,7 +51,7 @@ Status as of December 20, 2026. Only unfinished work goes in "Remaining work"; r
    - Check the app on the device with two real accounts: friends, rivalries, The Block.
    - Add Sign in with Apple and Google (needs the device build plus keys in the Supabase dashboard), then show their buttons on Welcome again; they are hidden for real accounts until then.
 2. **Receipt scanning — test on the device.**
-   - Scan real receipts on the device. A test receipt shown on a laptop screen scanned and counted on December 20, 2026 (local Release build); real paper receipts are still untested.
+   - Scan real receipts on the device. Local test builds (`EXPO_PUBLIC_DEV_SKIP=1`) save what ML Kit read on every scan to `scan_debug` (raw lines with frames plus the parse result, deleted after 7 days) so a misread can be replayed against `parse.ts`; store builds never send it. Drop the table before launch. A test receipt shown on a laptop screen scanned and counted on December 20, 2026 (local Release build); real paper receipts are still untested.
    - Tighten each chain's format rules in `supabase/functions/_shared/receiptFormat.ts` from those receipts (today they only check the chain name, a total line and number shapes).
    - If traffic is too low for `submit-receipt` to keep up with photo cleanup, move cleanup to a scheduled function.
 3. **Profile photos — waiting on AWS.** Decided December 20, 2026: AWS Rekognition moderates photos. `set-avatar` is already written for it.
@@ -159,6 +159,7 @@ Support Dynamic Type: sizes scale with the system setting; layouts wrap instead 
 
 - React Native `Animated` and `LayoutAnimation` for everyday motion. Reanimated (UI thread) for the Power Day fire, the stakes screen's entrance and the new-rivalry step transitions.
 - Every animation respects Reduce Motion: it jumps to the end state or doesn't run. Loops pause off screen. Settings → Motion → "Always animate" (off by default, saved on the device) keeps animations running with Reduce Motion on.
+- Every cutscene skips to its end on a tap: the launch splash (jumps to its exit), the stakes screen, the accepted cutscene and the forfeit tear.
 - Examples: the sign-in / sign-up switch slides its red pill; the tab bar's highlight pill slides between tabs; the leaderboard fades between boards and periods (each board and period is built once and kept); new-rivalry steps slide like a stack push (forward from the right, back from the left, 300 ms).
 
 ### Tab bar
@@ -399,7 +400,8 @@ The phone reads the receipt; the server decides whether it counts. The app never
 1. **Capture.** The camera opens from the center tab button with a receipt-shaped guide frame. Live capture only. When it opens, the app gets a one-time capture token (`capture_token` RPC).
 2. **Read on the phone.** ML Kit returns text; `src/lib/receipt/parse.ts` (per-chain tweaks in `chainRules.ts`) extracts chain, store number, date, time, total, order number and whether delivery fees appear.
    - Total = the line with "TOTAL" that isn't "SUBTOTAL", or the largest currency amount near the bottom.
-   - Supported chains to start: McDonald's, Taco Bell, Chick-fil-A, Wendy's, Burger King, Sonic, Whataburger, Popeyes, KFC, Subway, Chipotle, Raising Cane's, Jack in the Box, Arby's, Panda Express, Five Guys, In-N-Out, Dairy Queen, Domino's, Pizza Hut.
+   - Supported chains to start: McDonald's, Taco Bell, Chick-fil-A, Wendy's, Burger King, Sonic, Whataburger, Popeyes, KFC, Subway, Chipotle, Raising Cane's, Jack in the Box, Arby's, Panda Express, Five Guys, In-N-Out, Dairy Queen, Domino's, Pizza Hut, Slim Chickens (added Dec 22, 2026).
+   - Receipts that don't print the chain's name (some franchises print only a store number) are named by a menu item only one chain sells (`supabase/functions/_shared/signatures.ts`, shared by the phone's parser and the server's format check). Name printed wins; items from two chains name neither. Add only items no other chain sells.
 3. **Confirm.** A receipt-style sheet: "Taco Bell · $12.47 · 2:13 AM · +12 pts", using the server's multiplier (`receipt_multiplier`). It's a preview; the server's result is final. Only Log it or Rescan; values aren't editable. A missing required field shows "Couldn't read the receipt" with Rescan.
 4. **Upload.** About 1000 px JPEG to `receipts/{user_id}/{uuid}.jpg`, then call `submit-receipt` with the fields, the receipt text, the storage path and the capture token (plus a device attestation once check 2 exists).
 5. **Server checks and scoring** in `submit-receipt` and `record_receipt`: every check below must pass; required fields present; supported chain; 48-hour window; total at least $1. Points = total capped at $30 × multiplier, rounded. The full total is stored either way. Then the visit row, the feed post and the owner's notification. Held visits score 0 and get no feed post unless released.
@@ -445,7 +447,7 @@ Failure codes are saved in `check_failures` so reviews and tuning can see what t
 
 **Penalties:** each removed visit is a strike. 2 strikes in 30 days: every new submission is held. 3 strikes: scoring off and the account leaves both boards. Once checks 2 and 5 exist, tampering rejects (checks 2, 3, 5) count as a strike immediately.
 
-**Don't teach cheaters:** never say which check failed. Rejections say "Couldn't verify this receipt"; holds say "Under review. Points are added if it checks out." The only specific message is "This receipt was already logged."
+**Don't teach cheaters:** never say which anti-cheat check failed. Rejections say "Couldn't verify this receipt"; holds say "Under review. Points are added if it checks out." Honest mistakes get exact messages with the fix, checked on the phone before sending (`readProblem` and `ruleProblem` in `src/lib/receipt/scan.ts`): which field couldn't be read (restaurant, date, time or total), a chain that isn't supported, a receipt over 48 hours old, a future date, a total under $1, and 10 receipts an hour. "Already logged" and the hourly limit come from the server's `check_receipt` before the confirm sheet. Every one of these shows before the points sheet, never after Log it; only connection errors and the vague anti-cheat outcomes come after.
 
 **Later (not MVP):** an in-app review queue, or Receipt Court where friends review held receipts.
 
