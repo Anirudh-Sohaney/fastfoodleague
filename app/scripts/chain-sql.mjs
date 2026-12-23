@@ -7,6 +7,7 @@ const { KNOWN } = await import(
     Buffer.from(
       source
         .replace(/: \[string, \.\.\.string\[\]\]\[\]/g, '')
+        .replace(/: string \| null/g, '')
         .replace(/: string\[\]/g, '')
         .replace(/: string/g, '')
         .replace(/new Map<string, string>/g, 'new Map'),

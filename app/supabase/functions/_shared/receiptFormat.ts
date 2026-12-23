@@ -4,6 +4,8 @@
 // Tighten each chain's entry (store and order number shapes, fixed header and footer text)
 // from real receipts; until then they only check the chain name.
 
+import { chainFromItems } from './signatures.ts';
+
 type Format = {
   /** The chain's name as printed on the receipt. */
   name: RegExp;
@@ -37,6 +39,7 @@ const FORMATS: Record<string, Format> = {
   dairyqueen: { name: /dairy\s*queen|\bdq\b/i },
   dominos: { name: /domino/i },
   pizzahut: { name: /pizza\s*hut/i },
+  slimchickens: { name: /slim\s*chicken/i },
 };
 
 export const chainKey = (chain: string) => chain.toLowerCase().replace(/[^a-z]/g, '');
@@ -50,8 +53,8 @@ export function formatFails({ chain, storeNumber, orderNumber, text }: FormatInp
   const rows = text.split('\n').filter((r) => r.trim());
   // A total line that isn't the subtotal.
   if (rows.length < 5 || !rows.some((r) => /total/i.test(r) && !/sub\s*-?\s*total/i.test(r))) return true;
-  // The chain's name is printed near the top.
-  if (!format.name.test(rows.slice(0, 12).join('\n'))) return true;
+  // The chain's name is printed near the top, or (when a franchise leaves it off) its own menu items are.
+  if (!format.name.test(rows.slice(0, 12).join('\n')) && chainFromItems(text) !== chain) return true;
   if (storeNumber !== null && !(format.store ?? /^\d{1,6}$/).test(storeNumber)) return true;
   if (orderNumber !== null && !(format.order ?? /^[a-z0-9-]{1,10}$/i).test(orderNumber)) return true;
   return (format.fixed ?? []).some((pattern) => !pattern.test(text));

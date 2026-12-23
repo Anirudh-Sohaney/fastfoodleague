@@ -2,6 +2,7 @@
 // server's own OCR read, so it must stay pure TypeScript with relative imports only.
 // The server decides what counts; this only reads.
 import { knownChain } from '../chains';
+import { chainFromItems } from '../../../supabase/functions/_shared/signatures';
 import { chainRules } from './chainRules';
 
 export type OcrRect = { left: number; top: number; right: number; bottom: number };
@@ -28,6 +29,8 @@ export type ParseResult = { ok: true; receipt: ReadReceipt } | { ok: false; miss
 
 const MONEY = /(?:^|[^\d.])\$?\s?(\d{1,4}(?:,\d{3})*)[.,](\d{2})(?!\d)/g;
 const NOT_ITEMS = /\b(sub\s*-?\s*total|total|tax|change|cash|tender|visa|master\s*card|mastercard|amex|discover|debit|credit|card|balance|due|paid|payment|tip|gratuity|savings|discount|rounding|approved|auth|ref|amount)\b/i;
+/** Charity add-ons ("Panda Cares Round Up", "Donation"): never the total, but part of what was paid. */
+const DONATION = /\b(donat\w*|round\s*-?\s*up|cares)\b/i;
 const DELIVERY = /\b(delivery|service fee|doordash|door dash|uber\s*eats|grubhub|postmates)\b/i;
 
 /** Every currency amount in a row, in cents, left to right. */
@@ -85,7 +88,8 @@ function findChain(rows: string[]): string | null {
       }
     }
   }
-  return null;
+  // No name printed (some franchises only print a store number): a menu item only one chain sells.
+  return chainFromItems(rows.join('\n'));
 }
 
 function firstMatch(rows: string[], patterns: RegExp[]): string | null {
@@ -125,7 +129,8 @@ function dateIn(row: string): [number, number, number] | null {
 /** Hours (0-23) and minutes from the first clock time on the receipt. */
 function findTime(rows: string[]): [number, number] | null {
   for (const row of rows) {
-    const m = /\b(\d{1,2}):(\d{2})(?::\d{2})?\s*([ap])\.?\s?m?\.?(?![a-z])/i.exec(row) ?? /\b([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?\b/.exec(row);
+    // ML Kit often misreads the M of AM/PM as H or N ("5:29 PH").
+    const m = /\b(\d{1,2}):(\d{2})(?::\d{2})?\s*([ap])\.?\s?[mhn]?\.?(?![a-z])/i.exec(row) ?? /\b([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?\b/.exec(row);
     if (!m) continue;
     let hours = Number(m[1]);
     const minutes = Number(m[2]);
@@ -148,7 +153,8 @@ function labeled(rows: string[], label: RegExp | ((row: string) => boolean), fro
     const here = amounts(rows[i]);
     if (here.length) return { cents: here[here.length - 1], index: i };
     const next = rows[i + 1] ? amounts(rows[i + 1]) : [];
-    if (next.length && !NOT_ITEMS.test(rows[i + 1].replace(MONEY, ''))) return { cents: next[next.length - 1], index: i };
+    // Only a bare price counts as wrapped; a row with its own label ("Panda Cares Donation 0.14") doesn't.
+    if (next.length && !/[a-z]{2}/i.test(rows[i + 1].replace(MONEY, ''))) return { cents: next[next.length - 1], index: i };
   }
   return null;
 }
@@ -164,7 +170,7 @@ export function parseReceipt(input: OcrLine[], now = new Date()): ParseResult {
   const tax = labeled(rows, /\b(?:sales\s+)?tax\b/i);
   // TOTAL, not SUBTOTAL or "total savings"; prefer the first one after the subtotal.
   const totalLabel = (row: string) =>
-    /\btotal\b(?!\s*(?:savings|items|discount|qty))/i.test(row.replace(/\bsub\s*-?\s*total\b/gi, ''));
+    !DONATION.test(row) && /\btotal\b(?!\s*(?:savings|items|discount|qty))/i.test(row.replace(/\bsub\s*-?\s*total\b/gi, ''));
   let total = labeled(rows, totalLabel, subtotal ? subtotal.index + 1 : 0) ?? labeled(rows, totalLabel);
   if (!total) {
     // Fallback: the largest amount in the bottom half of the receipt.
@@ -176,7 +182,8 @@ export function parseReceipt(input: OcrLine[], now = new Date()): ParseResult {
   if (!chain) missing.push('chain');
   if (!date) missing.push('date');
   if (!time) missing.push('time');
-  if (!total || total.cents <= 0) missing.push('total');
+  // The server refuses totals under $1, so a tiny amount means the wrong line was read.
+  if (!total || total.cents < 100) missing.push('total');
   if (missing.length) return { ok: false, missing };
 
   const rule = chainRules[chain!] ?? {};
@@ -200,6 +207,17 @@ export function parseReceipt(input: OcrLine[], now = new Date()): ParseResult {
     if (!/[a-z]{2}/i.test(label) || label.toLowerCase().includes(chain!.toLowerCase())) continue;
     const cents = found[found.length - 1];
     lines.push({ label, amount: (cents / 100).toFixed(2) });
+  }
+
+  // A donation between the subtotal and the total is part of the total, so count it with the items.
+  if (subtotal) {
+    const last = total!.index >= 0 ? total!.index : rows.length;
+    for (const row of rows.slice(subtotal.index + 1, last)) {
+      const found = amounts(row);
+      if (found.length && DONATION.test(row)) {
+        lines.push({ label: row.replace(MONEY, ' ').replace(/\s+/g, ' ').trim(), amount: (found[found.length - 1] / 100).toFixed(2) });
+      }
+    }
   }
 
   const [y, mo, d] = date!.ymd;

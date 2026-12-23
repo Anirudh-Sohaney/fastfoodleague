@@ -174,3 +174,95 @@ test('photo of a screen: stray text beside the receipt keeps its own row', () =>
   assert.deepEqual(r.receipt.lines.map((l) => l.amount), ['5.49', '2.79', '1.29']);
   assert.equal(new Date(r.receipt.purchasedAt).getMinutes(), 30);
 });
+
+const panda = (donation) => lines(`
+  PANDA EXPRESS #1234
+  12/19/2026 6:42 PM
+  Order 318
+  1 Bigger Plate 11.40
+  1 Plate 8.08
+  Subtotal 19.48
+  Tax 1.38
+  ${donation}
+  Visa 21.00
+`);
+
+test('Panda Express: a round-up donation is never the total, and it counts toward the line math', () => {
+  const r = parseReceipt(panda(`Panda Cares Donation 0.14
+  Total 21.00`), NOW);
+  assert.equal(r.ok, true);
+  assert.equal(r.receipt.totalCents, 2100);
+  const items = r.receipt.lines.reduce((sum, l) => sum + Math.round(Number(l.amount) * 100), 0);
+  assert.equal(items + r.receipt.taxCents, 2100);
+});
+
+test('Total with its price split off: the labeled donation row below is not taken as the price', () => {
+  const r = parseReceipt(panda(`Total
+  Panda Cares Donation 0.14
+  21.00`), NOW);
+  assert.equal(r.ok, true);
+  assert.notEqual(r.receipt.totalCents, 14);
+});
+
+test('A "Total Panda Cares Donation" line is not the total', () => {
+  const r = parseReceipt(panda(`Grand Total 21.00
+  Thank you! Total Panda Cares Donation 0.14`), NOW);
+  assert.equal(r.ok, true);
+  assert.equal(r.receipt.totalCents, 2100);
+});
+
+test('A total under $1 is a misread, not a receipt', () => {
+  const r = parseReceipt(panda(`Total 0.14`), NOW);
+  assert.deepEqual(r, { ok: false, missing: ['total'] });
+});
+
+test('A PM misread as "PH" is still PM', () => {
+  const r = parseReceipt(lines(`
+    TACO BELL #8601
+    Dec 19 2026, 5:29 PH
+    1 Crunchwrap 9.44
+    Subtotal $9.44
+    Tax $0.90
+    Order Total $10.34
+  `), NOW);
+  assert.equal(r.ok, true);
+  assert.equal(new Date(r.receipt.purchasedAt).getHours(), 17);
+});
+
+// From a real Slim Chickens receipt (Dec 22, 2026) that never prints the chain's name.
+const SLIM = `
+  Store #8601
+  Dec 19 2026, 5:29 PM
+  For: Aarush
+  1x Chick's Meal 3 $9.69
+  1x Spicy Tenders $0.00
+  1x Ranch $0.00
+  1x No Drink -$0.75
+  1x Mac & Cheese $0.50
+  Subtotal $9.44
+  Tax $0.90
+  Order Total $10.34
+  MasterCard 7655 $10.34
+`;
+
+test('No chain name: a menu item only one chain sells names it', () => {
+  const r = parseReceipt(lines(SLIM), NOW);
+  assert.equal(r.ok, true);
+  assert.equal(r.receipt.chain, 'Slim Chickens');
+  assert.equal(r.receipt.totalCents, 1034);
+});
+
+test('No chain name and only generic items: still asks for the restaurant', () => {
+  const r = parseReceipt(lines(SLIM.replace("Chick's Meal 3", 'Tender Meal')), NOW);
+  assert.deepEqual(r, { ok: false, missing: ['chain'] });
+});
+
+test('Items from two different chains name neither', () => {
+  const r = parseReceipt(lines(SLIM.replace('Mac & Cheese', 'Baconator')), NOW);
+  assert.deepEqual(r, { ok: false, missing: ['chain'] });
+});
+
+test('A printed name still wins over items', () => {
+  const r = parseReceipt(lines(`TACO BELL #031245\n${SLIM}`), NOW);
+  assert.equal(r.receipt.chain, 'Taco Bell');
+});

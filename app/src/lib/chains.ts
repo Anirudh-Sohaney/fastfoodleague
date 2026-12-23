@@ -24,6 +24,7 @@ export const KNOWN: [string, ...string[]][] = [
   ['Dairy Queen', 'dairy queen', 'dq', 'dq grill and chill'],
   ["Domino's", 'dominos', 'domino', 'dominos pizza'],
   ['Pizza Hut', 'pizza hut'],
+  ['Slim Chickens', 'slim chickens', 'slim chicken', 'slims chickens'],
 ];
 
 // Words that describe the location or company, not the chain.

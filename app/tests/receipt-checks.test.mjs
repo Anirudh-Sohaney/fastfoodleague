@@ -67,3 +67,9 @@ test('format: holds receipts that do not look like the chain', () => {
   assert.ok(formatFails({ ...ok, orderNumber: 'DROP TABLE' }), 'order number shape');
   assert.ok(formatFails({ ...ok, chain: "Joe's Diner" }), 'unknown chain');
 });
+
+test('Format: a receipt without the name passes when its items name the same chain', () => {
+  const text = "Store #8601\nDec 19 2026 5:29 PM\n1x Chick's Meal 3 9.69\nSubtotal 9.44\nTax 0.90\nOrder Total 10.34";
+  assert.equal(formatFails({ chain: 'Slim Chickens', storeNumber: '8601', orderNumber: null, text }), false);
+  assert.equal(formatFails({ chain: 'Taco Bell', storeNumber: '8601', orderNumber: null, text }), true);
+});
